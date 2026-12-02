@@ -8,6 +8,10 @@ import androidx.compose.ui.graphics.Color
 private val LightColors = lightColorScheme(
     primary = Primary,
     onPrimary = Color.White,
+    secondary = Navy,
+    onSecondary = Color.White,
+    tertiary = Lime,
+    onTertiary = Ink,
     background = Background,
     onBackground = OnBackground,
     surface = Surface,
