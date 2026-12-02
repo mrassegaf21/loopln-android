@@ -24,9 +24,10 @@ import com.loopln.app.ui.components.StatusChip
 import com.loopln.app.ui.theme.Lime
 import com.loopln.app.ui.theme.Navy
 import com.loopln.app.ui.theme.TextSecondary
+import com.loopln.app.ui.components.CameraCapture
 
 @Composable
-fun HomeScreen(navController: NavController, name: String) {
+fun HomeScreen(navController: NavController, name: String = "Teman") {
     val hangouts by ActivityRepository.items.collectAsState()
     val next = hangouts
         .filter { it.dateMillis >= todayUtcMillis() }
@@ -40,8 +41,13 @@ fun HomeScreen(navController: NavController, name: String) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ScreenHeader(title = "Halo, $name", subtitle = "Rencana dan kenangan bareng teman")
+        CameraCapture(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(440.dp)
+        )
 
-        // Kartu hangout berikutnya
+
         Card(
             modifier = Modifier
                 .fillMaxWidth()

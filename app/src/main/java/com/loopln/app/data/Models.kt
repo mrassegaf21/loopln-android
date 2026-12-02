@@ -34,7 +34,7 @@ data class WishItem(
     val done: Boolean = false
 )
 
-// SEMENTARA: contoh anggota grup, nanti diganti dari Firebase
+// SEMENTARA: ganti dari Firebase
 val sampleMembers = listOf("Farhan", "Rina", "Dimas", "Salsa")
 
 fun todayUtcMillis(): Long {

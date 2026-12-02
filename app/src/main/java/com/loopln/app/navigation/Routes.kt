@@ -1,6 +1,8 @@
 package com.loopln.app.navigation
 
 sealed class Route(val path: String) {
+    object Welcome : Route("welcome")
+    object Name : Route("name")
     object Home : Route("home")
     object Split : Route("split")
     object Places : Route("places")
