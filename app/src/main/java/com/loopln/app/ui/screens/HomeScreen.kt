@@ -21,11 +21,12 @@ import com.loopln.app.navigation.Route
 import com.loopln.app.ui.components.LooplnCard
 import com.loopln.app.ui.components.ScreenHeader
 import com.loopln.app.ui.components.StatusChip
-import com.loopln.app.ui.theme.Primary
+import com.loopln.app.ui.theme.Lime
+import com.loopln.app.ui.theme.Navy
 import com.loopln.app.ui.theme.TextSecondary
 
 @Composable
-fun HomeScreen(navController: NavController) {
+fun HomeScreen(navController: NavController, name: String) {
     val hangouts by ActivityRepository.items.collectAsState()
     val next = hangouts
         .filter { it.dateMillis >= todayUtcMillis() }
@@ -38,7 +39,7 @@ fun HomeScreen(navController: NavController) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenHeader(title = "Home", subtitle = "Rencana dan kenangan bareng teman")
+        ScreenHeader(title = "Halo, $name", subtitle = "Rencana dan kenangan bareng teman")
 
         // Kartu hangout berikutnya
         Card(
@@ -46,7 +47,7 @@ fun HomeScreen(navController: NavController) {
                 .fillMaxWidth()
                 .clickable { navController.navigate(Route.HangoutPlanner.path) },
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Primary)
+            colors = CardDefaults.cardColors(containerColor = Navy)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -56,10 +57,10 @@ fun HomeScreen(navController: NavController) {
                 )
                 Spacer(Modifier.height(6.dp))
                 if (next == null) {
-                    Text("Belum ada rencana", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Belum ada rencana", color = Lime, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text("Ketuk untuk membuat rencana", color = Color.White.copy(alpha = 0.8f))
                 } else {
-                    Text(next.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(next.title, color = Lime, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(
                         "${formatDate(next.dateMillis)} • ${next.time} • ${next.location}",
                         color = Color.White.copy(alpha = 0.8f)

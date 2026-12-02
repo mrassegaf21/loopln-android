@@ -1,5 +1,7 @@
 package com.loopln.app.navigation
 
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +37,11 @@ import com.loopln.app.ui.screens.PlaceholderScreen
 import com.loopln.app.ui.theme.Primary
 import com.loopln.app.ui.theme.Surface
 import com.loopln.app.ui.theme.TextSecondary
+import com.loopln.app.ui.screens.HangoutPlannerScreen
+import com.loopln.app.ui.screens.HomeScreen
+import com.loopln.app.ui.screens.PlacesScreen
+import com.loopln.app.ui.screens.RandomPickerScreen
+import com.loopln.app.ui.screens.WishlistScreen
 
 private data class BottomTab(val route: Route, val label: String, val icon: ImageVector)
 
@@ -89,13 +96,21 @@ fun LooplnApp() {
             startDestination = Route.Home.path,
             modifier = Modifier.padding(innerPadding)
         ) {
-            composable(Route.Home.path) { HomeSementara(navController) }
+            composable(Route.Home.path) { HomeScreen(navController) }
             composable(Route.Split.path) { PlaceholderScreen("Split") }
-            composable(Route.Places.path) { PlaceholderScreen("Places") }
+            composable(Route.Places.path) { PlacesScreen() }
             composable(Route.Diary.path) { PlaceholderScreen("Diary") }
-            composable(Route.HangoutPlanner.path) { PlaceholderScreen("Hangout Planner") }
-            composable(Route.Wishlist.path) { PlaceholderScreen("Wishlist") }
-            composable(Route.RandomPicker.path) { PlaceholderScreen("Random Picker") }
+            composable(
+                route = Route.HangoutPlanner.path + "?title={title}",
+                arguments = listOf(navArgument("title") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                })
+            ) { entry ->
+                HangoutPlannerScreen(prefillTitle = entry.arguments?.getString("title").orEmpty())
+            }
+            composable(Route.Wishlist.path) { WishlistScreen() }
+            composable(Route.RandomPicker.path) { RandomPickerScreen(navController) }
             composable(Route.MiniPolling.path) { PlaceholderScreen("Mini Polling") }
             composable(Route.MemoryRecap.path) { PlaceholderScreen("Memory Recap") }
         }
@@ -104,7 +119,7 @@ fun LooplnApp() {
 
 // Home sementara, hanya untuk tes pindah layar. Diganti Home asli di tahap berikutnya.
 @Composable
-private fun HomeSementara(navController: NavController) {
+fun HomeSementara(navController: NavController) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         ScreenHeader(title = "Home", subtitle = "Layar sementara")
         Spacer(Modifier.height(16.dp))

@@ -1,11 +1,11 @@
 package com.loopln.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val LightColors = lightColorScheme(
+private val DarkColors = darkColorScheme(
     primary = Primary,
     onPrimary = Color.White,
     secondary = Navy,
@@ -17,13 +17,16 @@ private val LightColors = lightColorScheme(
     surface = Surface,
     onSurface = OnBackground,
     onSurfaceVariant = TextSecondary,
-    outline = Outline
+    outline = Outline,
+    surfaceContainer = Surface,
+    surfaceContainerHigh = SurfaceHigh,
+    surfaceContainerHighest = SurfaceHigh
 )
 
 @Composable
 fun LooplnTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = LightColors,
+        colorScheme = DarkColors,
         typography = Typography,
         content = content
     )
