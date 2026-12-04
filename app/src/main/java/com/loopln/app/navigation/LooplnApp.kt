@@ -40,6 +40,7 @@ import com.loopln.app.ui.theme.Ink
 import com.loopln.app.ui.theme.Lime
 import com.loopln.app.ui.theme.Surface
 import com.loopln.app.ui.theme.TextSecondary
+import com.loopln.app.ui.screens.SplitBillScreen
 
 private data class BottomTab(val route: Route, val label: String, val icon: ImageVector)
 
@@ -110,7 +111,7 @@ fun LooplnApp() {
                 })
             }
             composable(Route.Home.path) { HomeScreen(navController, name) }
-            composable(Route.Split.path) { PlaceholderScreen("Split") }
+            composable(Route.Split.path) { SplitBillScreen(name) }
             composable(Route.Places.path) { PlacesScreen() }
             composable(Route.Diary.path) { PlaceholderScreen("Diary") }
             composable(
