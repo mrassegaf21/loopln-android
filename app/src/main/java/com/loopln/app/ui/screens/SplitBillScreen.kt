@@ -23,11 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import com.loopln.app.data.BillPayer
 import com.loopln.app.data.BillState
 import com.loopln.app.data.SplitBillStore
@@ -39,15 +39,15 @@ import com.loopln.app.ui.components.LiField
 import com.loopln.app.ui.components.LiPill
 import com.loopln.app.ui.components.LiRoyal
 import com.loopln.app.ui.theme.Ink
+import com.loopln.app.ui.theme.LiTheme
 import com.loopln.app.ui.theme.Lime
-import com.loopln.app.ui.theme.Surface as Navy
-import com.loopln.app.ui.theme.TextSecondary
 
 private fun rupiah(v: Long): String =
     (if (v < 0) "-" else "") + "Rp" + Math.abs(v).toString().reversed().chunked(3).joinToString(".").reversed()
 
 @Composable
 fun SplitBillScreen(userName: String) {
+    val c = LiTheme.colors
     val ctx = LocalContext.current
     val store = remember { SplitBillStore(ctx.applicationContext) }
     var bill by remember { mutableStateOf(store.load()) }
@@ -89,7 +89,7 @@ fun SplitBillScreen(userName: String) {
     ) {
         item {
             Text(
-                "Split Bill", color = Color.White,
+                "Split Bill", color = c.text,
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
             )
         }
@@ -100,7 +100,7 @@ fun SplitBillScreen(userName: String) {
                     { v -> save(bill.copy(total = v.filter(Char::isDigit).take(12).toLongOrNull() ?: 0L, payers = payers)) },
                     "Total harga (Rp)", keyboard = KeyboardType.Number
                 )
-                if (bill.total > 0) Text(rupiah(bill.total), color = Lime, fontWeight = FontWeight.SemiBold)
+                if (bill.total > 0) Text(rupiah(bill.total), color = c.accent, fontWeight = FontWeight.SemiBold)
                 LiField(bill.note, { v -> save(bill.copy(note = v, payers = payers)) }, "Catatan pengeluaran")
             }
         }
@@ -119,32 +119,32 @@ fun SplitBillScreen(userName: String) {
         item {
             LiCard {
                 if (!bill.manual) {
-                    Text("Per orang", color = TextSecondary)
+                    Text("Per orang", color = c.textSecondary)
                     Text(
-                        rupiah(per), color = Color.White,
+                        rupiah(per), color = c.text,
                         style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
                     )
-                    Text("$count peserta · terkumpul ${rupiah(collected)} dari ${rupiah(bill.total)}", color = Color.White)
+                    Text("$count peserta · terkumpul ${rupiah(collected)} dari ${rupiah(bill.total)}", color = c.text)
                     if (rem > 0) {
                         Text(
                             "Pembulatan: ${rupiah(bill.total)} ÷ $count = ${rupiah(per)} sisa ${rupiah(rem)}. " +
                                     "Sisa ditanggung ${payers[0].name}, jadi ia bayar ${rupiah(per + rem)}.",
-                            color = Lime
+                            color = c.accent
                         )
                     }
                 } else {
-                    Text("Total terisi", color = TextSecondary)
+                    Text("Total terisi", color = c.textSecondary)
                     Text(
-                        "${rupiah(assigned)} / ${rupiah(bill.total)}", color = Color.White,
+                        "${rupiah(assigned)} / ${rupiah(bill.total)}", color = c.text,
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
                     )
                     when {
-                        bill.total == 0L -> Text("Isi total harga dulu.", color = TextSecondary)
-                        diff == 0L -> Text("✓ Pas, semua sudah terbagi.", color = Lime, fontWeight = FontWeight.SemiBold)
-                        diff > 0L -> Text("Masih kurang ${rupiah(diff)} yang belum dibagi.", color = Lime)
-                        else -> Text("Kelebihan ${rupiah(-diff)} dari total. Kurangi salah satu.", color = Color.White)
+                        bill.total == 0L -> Text("Isi total harga dulu.", color = c.textSecondary)
+                        diff == 0L -> Text("✓ Pas, semua sudah terbagi.", color = c.accent, fontWeight = FontWeight.SemiBold)
+                        diff > 0L -> Text("Masih kurang ${rupiah(diff)} yang belum dibagi.", color = c.accent)
+                        else -> Text("Kelebihan ${rupiah(-diff)} dari total. Kurangi salah satu.", color = c.text)
                     }
-                    Text("Terkumpul ${rupiah(collected)}", color = Color.White)
+                    Text("Terkumpul ${rupiah(collected)}", color = c.text)
                 }
             }
         }
@@ -177,13 +177,13 @@ fun SplitBillScreen(userName: String) {
         }
         itemsIndexed(payers) { index, p ->
             Column(
-                Modifier.fillMaxWidth().background(Navy, RoundedCornerShape(14.dp)).padding(12.dp),
+                Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(p.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                        if (!bill.manual) Text(rupiah(amountOf(index)), color = TextSecondary)
+                        Text(p.name, color = c.text, fontWeight = FontWeight.SemiBold)
+                        if (!bill.manual) Text(rupiah(amountOf(index)), color = c.textSecondary)
                     }
                     LiPill(
                         if (p.paid) "Sudah Bayar" else "Belum Bayar",
@@ -195,7 +195,7 @@ fun SplitBillScreen(userName: String) {
                     }
                     if (index > 0) {
                         TextButton(onClick = { save(bill.copy(payers = payers.filterIndexed { i, _ -> i != index })) }) {
-                            Text("✕", color = Color.White)
+                            Text("✕", color = c.text)
                         }
                     }
                 }
@@ -213,7 +213,7 @@ fun SplitBillScreen(userName: String) {
         }
         item {
             TextButton(onClick = { save(bill.copy(payers = payers.map { it.copy(paid = false) })) }) {
-                Text("Reset status pembayaran", color = Color.White)
+                Text("Reset status pembayaran", color = c.text)
             }
         }
     }

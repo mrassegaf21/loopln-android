@@ -12,4 +12,5 @@ sealed class Route(val path: String) {
     object RandomPicker : Route("random_picker")
     object MiniPolling : Route("mini_polling")
     object MemoryRecap : Route("memory_recap")
+    object Photos : Route("photos")
 }

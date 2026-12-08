@@ -4,8 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,20 +27,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.loopln.app.ui.theme.Ink
+import com.loopln.app.ui.theme.LiTheme
 import com.loopln.app.ui.theme.Lime
-import com.loopln.app.ui.theme.Surface as Navy
+import com.loopln.app.ui.theme.Royal
 
-val LiRoyal = Color(0xFF2F5BFF)
+val LiRoyal = Royal
 
 @Composable
 fun LiCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val c = LiTheme.colors
+    val shape = RoundedCornerShape(20.dp)
     Column(
-        modifier.fillMaxWidth().background(Navy, RoundedCornerShape(20.dp)).padding(16.dp),
+        modifier.fillMaxWidth()
+            .background(c.surface, shape)
+            .border(1.dp, c.outline, shape)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
     )
 }
 
+/** lime = tombol aksen Lime (teks hitam). Default = Royal (teks putih). */
 @Composable
 fun LiButton(
     text: String,
@@ -49,6 +56,7 @@ fun LiButton(
     lime: Boolean = false,
     enabled: Boolean = true
 ) {
+    val c = LiTheme.colors
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -57,8 +65,8 @@ fun LiButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = if (lime) Lime else LiRoyal,
             contentColor = if (lime) Ink else Color.White,
-            disabledContainerColor = Navy,
-            disabledContentColor = Color.White.copy(alpha = 0.5f)
+            disabledContainerColor = c.outline,
+            disabledContentColor = c.textSecondary
         )
     ) { Text(text, fontWeight = FontWeight.Bold) }
 }
@@ -73,6 +81,7 @@ fun LiField(
     singleLine: Boolean = true,
     minLines: Int = 1
 ) {
+    val c = LiTheme.colors
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -83,9 +92,9 @@ fun LiField(
         shape = RoundedCornerShape(14.dp),
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-            focusedBorderColor = Lime, unfocusedBorderColor = LiRoyal,
-            focusedLabelColor = Lime, unfocusedLabelColor = Color.White.copy(alpha = 0.7f),
+            focusedTextColor = c.text, unfocusedTextColor = c.text,
+            focusedBorderColor = Lime, unfocusedBorderColor = c.outline,
+            focusedLabelColor = c.text, unfocusedLabelColor = c.textSecondary,
             cursorColor = Lime
         )
     )
@@ -93,17 +102,18 @@ fun LiField(
 
 @Composable
 fun LiChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    val c = LiTheme.colors
     val shape = RoundedCornerShape(50)
     Box(
         Modifier.clip(shape)
-            .background(if (selected) Lime else Ink)
-            .border(BorderStroke(1.dp, if (selected) Lime else LiRoyal), shape)
+            .background(if (selected) Lime else c.surface)
+            .border(BorderStroke(1.dp, if (selected) Lime else c.outline), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(
             text,
-            color = if (selected) Ink else Color.White,
+            color = if (selected) Ink else c.text,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp
         )

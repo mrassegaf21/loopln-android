@@ -59,9 +59,9 @@ import com.loopln.app.ui.components.LiChip
 import com.loopln.app.ui.components.LiField
 import com.loopln.app.ui.components.LiRoyal
 import com.loopln.app.ui.theme.Ink
+import com.loopln.app.ui.theme.LiTheme
 import com.loopln.app.ui.theme.Lime
-import com.loopln.app.ui.theme.Surface as Navy
-import com.loopln.app.ui.theme.TextSecondary
+import com.loopln.app.ui.theme.Navy
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
@@ -69,6 +69,7 @@ import kotlin.random.Random
 
 @Composable
 fun RandomPickerScreen(navController: NavController) {
+    val c = LiTheme.colors
     val ctx = LocalContext.current
     val store = remember { SpinStore(ctx.applicationContext) }
     var text by remember { mutableStateOf(store.text) }
@@ -109,7 +110,7 @@ fun RandomPickerScreen(navController: NavController) {
     ) {
         item {
             Text(
-                "Spin Wheel", color = Color.White,
+                "Spin Wheel", color = c.text,
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
             )
         }
@@ -140,7 +141,7 @@ fun RandomPickerScreen(navController: NavController) {
         }
         item {
             LiCard {
-                Text("Daftar pilihan (satu per baris)", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Daftar pilihan (satu per baris)", color = c.text, fontWeight = FontWeight.SemiBold)
                 LiField(text, { setText(it) }, "Tempat / kuliner", singleLine = false, minLines = 4)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
@@ -157,30 +158,29 @@ fun RandomPickerScreen(navController: NavController) {
                 }
             }
         }
-        item { Text("Results", color = Color.White, fontWeight = FontWeight.SemiBold) }
+        item { Text("Results", color = c.text, fontWeight = FontWeight.SemiBold) }
         if (results.isEmpty()) {
-            item { Text("Belum ada hasil.", color = TextSecondary) }
+            item { Text("Belum ada hasil.", color = c.textSecondary) }
         } else {
             itemsIndexed(results) { i, r ->
                 Row(
-                    Modifier.fillMaxWidth().background(Navy, RoundedCornerShape(12.dp)).padding(12.dp),
+                    Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(12.dp)).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // nomor urut sebagai highlight Lime
                     Text("${results.size - i}.", color = Lime, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(8.dp))
-                    Text(r, color = Color.White)
+                    Text(r, color = c.text)
                 }
             }
             item {
                 TextButton(onClick = { results = emptyList(); store.results = emptyList() }) {
-                    Text("Hapus riwayat", color = Color.White)
+                    Text("Hapus riwayat", color = c.text)
                 }
             }
         }
     }
 }
-
-private val WheelNavy = Color(0xFF0B1A5C)
 
 /** Index pemenang dari rotasi roda (derajat, searah jarum jam). Pointer ada di atas. */
 private fun wheelWinnerIndex(rotation: Float, count: Int): Int {
@@ -192,7 +192,8 @@ private fun wheelWinnerIndex(rotation: Float, count: Int): Int {
 
 @Composable
 private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier = Modifier) {
-    val palette = listOf(WheelNavy, LiRoyal, Lime)
+    val palette = listOf(Navy, LiRoyal, Lime)
+    val pointerColor = Color.White
     val paint = remember {
         Paint().apply {
             isAntiAlias = true
@@ -206,7 +207,7 @@ private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier =
         val n = items.size
 
         if (n == 0) {
-            drawCircle(WheelNavy, radius * 0.95f)
+            drawCircle(Navy, radius * 0.95f)
         } else {
             val sweep = 360f / n
             rotate(rotation, pivot = center) {
@@ -226,6 +227,7 @@ private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier =
                     val mid = Math.toRadians((start + sweep / 2f).toDouble())
                     val x = center.x + (radius * 0.6f * cos(mid)).toFloat()
                     val y = center.y + (radius * 0.6f * sin(mid)).toFloat()
+                    // Lime terang: teks hitam. Navy dan Royal: teks putih
                     paint.color = (if (color == Lime) Ink else Color.White).toArgb()
                     paint.textSize = radius * 0.11f
                     drawIntoCanvas { canvas ->
@@ -251,6 +253,6 @@ private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier =
             lineTo(center.x + radius * 0.07f, center.y - radius * 1.0f)
             close()
         }
-        drawPath(pointer, Color.White)
+        drawPath(pointer, pointerColor)
     }
 }
