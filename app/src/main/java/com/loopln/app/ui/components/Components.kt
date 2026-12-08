@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,14 +33,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.loopln.app.ui.theme.OnBackground
-import com.loopln.app.ui.theme.Outline
 import com.loopln.app.ui.theme.Primary
 import com.loopln.app.ui.theme.SuccessBg
 import com.loopln.app.ui.theme.SuccessText
-import com.loopln.app.ui.theme.Surface
 import com.loopln.app.ui.theme.TextSecondary
 import com.loopln.app.ui.theme.WarnBg
 import com.loopln.app.ui.theme.WarnText
+
+// Abu solid untuk kolom input dan kartu (ubah di sini kalau mau lebih terang/gelap)
+private val FieldGray = Color(0xFF2B2B2B)
 
 @Composable
 fun LooplnCard(
@@ -48,8 +51,8 @@ fun LooplnCard(
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        colors = CardDefaults.cardColors(containerColor = FieldGray),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
     }
@@ -126,24 +129,45 @@ fun LooplnTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = ""
+    placeholder: String = "",
+    trailingIcon: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
     Column(modifier = modifier) {
+        // label putih dan lebih besar dari teks keterangan di bawah kolom
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = TextSecondary
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = OnBackground
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text(placeholder) },
+            trailingIcon = trailingIcon,
+            singleLine = singleLine,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Primary,
-                unfocusedBorderColor = Outline
+                // abu solid tanpa garis pinggir
+                focusedContainerColor = FieldGray,
+                unfocusedContainerColor = FieldGray,
+                disabledContainerColor = FieldGray,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                disabledBorderColor = Color.Transparent,
+                errorBorderColor = Color.Transparent,
+                focusedTextColor = OnBackground,
+                unfocusedTextColor = OnBackground,
+                focusedPlaceholderColor = TextSecondary,
+                unfocusedPlaceholderColor = TextSecondary,
+                cursorColor = Primary
             )
         )
     }
