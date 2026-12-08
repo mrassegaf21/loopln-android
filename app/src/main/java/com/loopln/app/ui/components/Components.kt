@@ -1,6 +1,7 @@
 package com.loopln.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -24,14 +27,20 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.loopln.app.ui.theme.Mint
+import com.loopln.app.ui.theme.MintSoft
+import com.loopln.app.ui.theme.NavyDeep
 import com.loopln.app.ui.theme.OnBackground
 import com.loopln.app.ui.theme.Primary
 import com.loopln.app.ui.theme.SuccessBg
@@ -39,9 +48,11 @@ import com.loopln.app.ui.theme.SuccessText
 import com.loopln.app.ui.theme.TextSecondary
 import com.loopln.app.ui.theme.WarnBg
 import com.loopln.app.ui.theme.WarnText
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-// Abu solid untuk kolom input dan kartu (ubah di sini kalau mau lebih terang/gelap)
-private val FieldGray = Color(0xFF2B2B2B)
+// Warna kolom input (mint lembut). Ubah di sini kalau mau lebih terang/gelap.
+private val FieldGray = MintSoft
 
 @Composable
 fun LooplnCard(
@@ -50,8 +61,8 @@ fun LooplnCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = FieldGray),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Mint),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
@@ -68,10 +79,10 @@ fun PrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().height(48.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Primary, contentColor = Color.White)
-    ) { Text(text) }
+        modifier = modifier.fillMaxWidth().height(52.dp),
+        shape = RoundedCornerShape(50),   // pil penuh
+        colors = ButtonDefaults.buttonColors(containerColor = Primary, contentColor = NavyDeep)
+    ) { Text(text, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
@@ -82,10 +93,10 @@ fun OutlinedActionButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(48.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth().height(52.dp),
+        shape = RoundedCornerShape(50),
         border = BorderStroke(1.dp, Primary),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Primary)
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = NavyDeep)
     ) { Text(text) }
 }
 
@@ -112,17 +123,18 @@ fun Avatar(name: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Primary.copy(alpha = 0.15f)),
+            .background(Primary.copy(alpha = 0.25f)),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = name.trim().take(1).uppercase(),
-            color = Primary,
+            color = NavyDeep,
             fontWeight = FontWeight.Bold
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LooplnTextField(
     label: String,
@@ -135,27 +147,40 @@ fun LooplnTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
-    Column(modifier = modifier) {
-        // label putih dan lebih besar dari teks keterangan di bawah kolom
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+
+    Column(modifier = modifier.bringIntoViewRequester(bringIntoView)) {
+        // label biru navy dan lebih besar dari teks keterangan di bawah kolom
         Text(
             text = label,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            color = OnBackground
+            color = NavyDeep
         )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusEvent { state ->
+                    if (state.isFocused) {
+                        // tunggu keyboard selesai naik, lalu scroll kolom ke area terlihat
+                        scope.launch {
+                            delay(300)
+                            bringIntoView.bringIntoView()
+                        }
+                    }
+                },
             placeholder = { Text(placeholder) },
             trailingIcon = trailingIcon,
             singleLine = singleLine,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(28.dp),   // lebih tumpul
             colors = OutlinedTextFieldDefaults.colors(
-                // abu solid tanpa garis pinggir
+                // solid tanpa garis pinggir
                 focusedContainerColor = FieldGray,
                 unfocusedContainerColor = FieldGray,
                 disabledContainerColor = FieldGray,
@@ -163,11 +188,11 @@ fun LooplnTextField(
                 unfocusedBorderColor = Color.Transparent,
                 disabledBorderColor = Color.Transparent,
                 errorBorderColor = Color.Transparent,
-                focusedTextColor = OnBackground,
-                unfocusedTextColor = OnBackground,
+                focusedTextColor = NavyDeep,
+                unfocusedTextColor = NavyDeep,
                 focusedPlaceholderColor = TextSecondary,
                 unfocusedPlaceholderColor = TextSecondary,
-                cursorColor = Primary
+                cursorColor = NavyDeep
             )
         )
     }

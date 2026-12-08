@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,16 +14,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,13 +39,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.draw.clip
 import androidx.navigation.NavController
 import com.loopln.app.data.ActivityRepository
 import com.loopln.app.data.BillState
@@ -49,14 +52,17 @@ import com.loopln.app.data.SplitBillStore
 import com.loopln.app.data.formatDate
 import com.loopln.app.data.todayUtcMillis
 import com.loopln.app.navigation.Route
-import com.loopln.app.ui.components.LiButton
-import com.loopln.app.ui.components.LiCard
+import com.loopln.app.ui.components.CameraCapture
+import com.loopln.app.ui.components.ScreenHeader
 import com.loopln.app.ui.components.StatusChip
 import com.loopln.app.ui.components.rememberCameraController
-import com.loopln.app.ui.theme.LiTheme
-import com.loopln.app.ui.theme.Lime
-import com.loopln.app.ui.components.CameraCapture
+import com.loopln.app.ui.theme.Mint
+import com.loopln.app.ui.theme.NavyDeep
+import com.loopln.app.ui.theme.Orange
 import kotlinx.coroutines.delay
+
+// Warna biru untuk tombol kamera, ikon, dan teks Agenda
+private val DarkInk = NavyDeep
 
 private fun rupiah(v: Long): String =
     "Rp " + v.toString().reversed().chunked(3).joinToString(".").reversed()
@@ -86,9 +92,46 @@ private fun reminderText(daysLeft: Long): String = when {
     else -> "$daysLeft hari lagi"
 }
 
+/** Kartu biru navy untuk bagian Agenda, sudut tumpul. */
+@Composable
+private fun AgendaCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(NavyDeep)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content
+    )
+}
+
+/** Kartu kecil lebar berisi ikon plus untuk menambah rencana baru. */
+@Composable
+private fun AddPlanCard(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(NavyDeep)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Default.Add,
+            contentDescription = "Tambah rencana",
+            tint = Orange,
+            modifier = Modifier.size(26.dp)
+        )
+    }
+}
+
 @Composable
 fun HomeScreen(navController: NavController, name: String = "Teman") {
-    val c = LiTheme.colors
     val ctx = LocalContext.current
     val camera = rememberCameraController()
 
@@ -105,38 +148,24 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
     val scroll = rememberScrollState()
     var showAgenda by rememberSaveable { mutableStateOf(false) }
 
-    // saat Agenda dibuka, otomatis scroll ke bawah
+    // saat Agenda dibuka, otomatis scroll ke bawah sampai kartu terakhir terlihat
     LaunchedEffect(showAgenda) {
         if (showAgenda) {
-            delay(150)
-            scroll.animateScrollTo(Int.MAX_VALUE)
+            delay(300)
+            scroll.animateScrollTo(scroll.maxValue)
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
             .statusBarsPadding()
-            .padding(16.dp),
+            .verticalScroll(scroll)
+            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Spacer(Modifier.height(28.dp))   // geser semuanya ke bawah, besarkan angka kalau mau lebih turun
+        ScreenHeader(title = "Halo, $name", subtitle = "Rencana dan kenangan bareng teman")
 
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "Halo, $name",
-                color = c.text,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-        }   // <- penutup Column sapaan "Halo, $name"
-
-        // Kamera
         CameraCapture(
             controller = camera,
             modifier = Modifier
@@ -145,7 +174,7 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
                 .clip(RoundedCornerShape(48.dp))
         )
 
-        // Kontrol di bawah kamera: galeri, shutter, putar kamera
+        // Kontrol di bawah kamera: koleksi foto, shutter, putar kamera
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -153,25 +182,29 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
         ) {
             Icon(
                 Icons.Default.PhotoLibrary, contentDescription = "Koleksi foto",
-                tint = Color.White,
-                modifier = Modifier.size(32.dp).clickable { navController.navigate(Route.Photos.path) }
+                tint = DarkInk,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clickable { navController.navigate(Route.Photos.path) }
             )
             Box(
                 Modifier
                     .size(78.dp)
-                    .border(4.dp, Lime, CircleShape)
+                    .border(4.dp, Orange, CircleShape)
                     .padding(7.dp)
-                    .background(Color.White, CircleShape)
+                    .background(DarkInk, CircleShape)
                     .clickable { camera.takePhoto() }
             )
             Icon(
                 Icons.Default.Cameraswitch, contentDescription = "Putar kamera",
-                tint = Color.White,
-                modifier = Modifier.size(32.dp).clickable { camera.flip() }
+                tint = DarkInk,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clickable { camera.flip() }
             )
         }
 
-        // Tombol Agenda (pengganti "Riwayat")
+        // Tombol Agenda
         Row(
             Modifier
                 .fillMaxWidth()
@@ -179,65 +212,90 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Agenda", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Agenda", color = DarkInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Icon(
                 if (showAgenda) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = null, tint = Color.White
+                contentDescription = null, tint = DarkInk
             )
         }
 
         if (showAgenda) {
             // Hangout Planner: pengingat rencana terdekat
-            LiCard(
+            AgendaCard(
                 modifier = Modifier.clickable { navController.navigate(Route.HangoutPlanner.path) }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Hangout Planner", color = c.text,
-                        fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        "Hangout Planner", color = Color.White,
+                        fontSize = 20.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
                     if (next != null) {
                         val days = (next.dateMillis - today) / 86_400_000L
-                        Text(reminderText(days), color = Lime, fontWeight = FontWeight.Bold)
+                        Text(reminderText(days), color = Orange, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (next == null) {
-                    Text("Belum ada rencana hangout.", color = c.textSecondary)
-                    Spacer(Modifier.height(2.dp))
-                    LiButton(
-                        "Buat Rencana",
-                        { navController.navigate(Route.HangoutPlanner.path) },
-                        Modifier.fillMaxWidth()
+                    Text(
+                        "Belum ada rencana hangout.",
+                        color = Mint, fontSize = 14.sp, fontWeight = FontWeight.Normal
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = { navController.navigate(Route.HangoutPlanner.path) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Orange,
+                            contentColor = NavyDeep
+                        )
+                    ) {
+                        Text("Buat Rencana", fontWeight = FontWeight.Bold)
+                    }
                 } else {
-                    Text(next.title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        next.title, color = Color.White,
+                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                    )
                     Text(
                         listOf(formatDate(next.dateMillis), next.time, next.location)
                             .filter { it.isNotBlank() }
                             .joinToString(" • "),
-                        color = c.textSecondary
+                        color = Mint, fontSize = 14.sp
                     )
                 }
             }
 
+            // Tambah rencana baru: muncul di bawah rencana yang sudah ada
+            if (next != null) {
+                AddPlanCard(onClick = { navController.navigate(Route.HangoutPlanner.path) })
+            }
+
             // Tagihan belum lunas: disembunyikan kalau tidak ada
             if (unpaidTotal > 0L) {
-                LiCard(
+                AgendaCard(
                     modifier = Modifier.clickable { navController.navigate(Route.Split.path) }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Tagihan belum lunas", color = c.text, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Tagihan belum lunas", color = Color.White,
+                                fontSize = 20.sp, fontWeight = FontWeight.Bold
+                            )
                             Text(
                                 "${rupiah(unpaidTotal)} dari $unpaidPeople peserta",
-                                color = c.textSecondary
+                                color = Mint, fontSize = 14.sp
                             )
                         }
                         StatusChip(text = "Belum", isSuccess = false)
                     }
                 }
             }
+
+            // ruang besar di akhir supaya kartu terakhir tidak tertutup navbar bawah
+            Spacer(Modifier.height(120.dp))
         }
     }
 }

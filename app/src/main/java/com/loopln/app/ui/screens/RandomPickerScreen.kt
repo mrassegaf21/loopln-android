@@ -7,9 +7,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,13 +20,23 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -48,33 +62,88 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import com.loopln.app.data.PlaceRepository
 import com.loopln.app.data.SpinStore
 import com.loopln.app.data.WishlistRepository
 import com.loopln.app.navigation.Route
-import com.loopln.app.ui.components.LiButton
-import com.loopln.app.ui.components.LiCard
-import com.loopln.app.ui.components.LiChip
-import com.loopln.app.ui.components.LiField
-import com.loopln.app.ui.components.LiRoyal
-import com.loopln.app.ui.theme.Ink
-import com.loopln.app.ui.theme.LiTheme
-import com.loopln.app.ui.theme.Lime
-import com.loopln.app.ui.theme.Navy
+import com.loopln.app.ui.theme.Mint
+import com.loopln.app.ui.theme.NavyDeep
+import com.loopln.app.ui.theme.Orange
+import com.loopln.app.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
+private val RedAccent = Color(0xFFE53935)
+private val NavyLight = Color(0xFF2A3F8F)
+
+/** Banner judul biru dengan lingkaran dekoratif. */
+@Composable
+private fun SpinBanner() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(NavyDeep)
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 30.dp, y = (-30).dp)
+                .size(120.dp)
+                .background(Orange, CircleShape)
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = (-48).dp, y = 28.dp)
+                .size(72.dp)
+                .background(Mint.copy(alpha = 0.35f), CircleShape)
+        )
+        Column(
+            Modifier.padding(start = 24.dp, end = 72.dp, top = 28.dp, bottom = 28.dp)
+        ) {
+            Text(
+                "Spin Wheel",
+                color = Color.White,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Bingung pilih? Biar roda yang menentukan",
+                color = Mint,
+                fontSize = 14.sp
+            )
+        }
+    }
+}
+
+/** Tombol pil kuning dengan tulisan biru. */
+@Composable
+private fun OrangePill(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Orange)
+            .clickable { onClick() }
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = NavyDeep, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RandomPickerScreen(navController: NavController) {
-    val c = LiTheme.colors
     val ctx = LocalContext.current
     val store = remember { SpinStore(ctx.applicationContext) }
     var text by remember { mutableStateOf(store.text) }
     var results by remember { mutableStateOf(store.results) }
-    val places by PlaceRepository.items.collectAsState()
     val wishes by WishlistRepository.items.collectAsState()
 
     val items = remember(text) { text.lines().map { it.trim() }.filter { it.isNotEmpty() } }
@@ -82,6 +151,8 @@ fun RandomPickerScreen(navController: NavController) {
     val scope = rememberCoroutineScope()
     var spinning by remember { mutableStateOf(false) }
     var winner by remember { mutableStateOf<String?>(null) }
+
+    val fieldBringIntoView = remember { BringIntoViewRequester() }
 
     fun setText(v: String) {
         text = v
@@ -104,78 +175,168 @@ fun RandomPickerScreen(navController: NavController) {
     }
 
     LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
+        // ruang bawah besar supaya "Hapus riwayat" tidak tertutup navbar
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Text(
-                "Spin Wheel", color = c.text,
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
-            )
-        }
+        item { SpinBanner() }
+
         item { SpinWheel(items, rotation.value, Modifier.fillMaxWidth().padding(8.dp)) }
+
         item {
-            LiButton(
-                if (spinning) "Memutar..." else "Tap to Spin", { spin() },
-                Modifier.fillMaxWidth().height(56.dp),
-                lime = true, enabled = items.size >= 2 && !spinning
-            )
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Button(
+                    onClick = { spin() },
+                    enabled = items.size >= 2 && !spinning,
+                    modifier = Modifier.height(56.dp),
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 32.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Orange,
+                        contentColor = NavyDeep,
+                        disabledContainerColor = Orange.copy(alpha = 0.5f),
+                        disabledContentColor = NavyDeep.copy(alpha = 0.6f)
+                    )
+                ) {
+                    Text(
+                        if (spinning) "Memutar..." else "Tap to Spin",
+                        color = NavyDeep,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
+
         winner?.let { w ->
             item {
-                Column(
-                    Modifier.fillMaxWidth().background(Lime, RoundedCornerShape(16.dp)).padding(16.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(NavyDeep)
                 ) {
-                    Text("Pemenang", color = Ink)
-                    Text(
-                        w, color = Ink,
-                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 30.dp, y = (-30).dp)
+                            .size(110.dp)
+                            .background(Orange.copy(alpha = 0.9f), CircleShape)
                     )
-                    Spacer(Modifier.height(10.dp))
-                    LiButton("Jadikan Rencana Hangout", {
-                        navController.navigate(Route.HangoutPlanner.path + "?title=" + Uri.encode(w))
-                    })
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = (-24).dp, y = 24.dp)
+                            .size(80.dp)
+                            .background(Mint.copy(alpha = 0.25f), CircleShape)
+                    )
+                    Column(Modifier.padding(24.dp)) {
+                        Text("Pemenang", color = Color.White, fontSize = 15.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            w, color = Color.White,
+                            fontSize = 26.sp, fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            OrangePill("Jadikan Rencana Hangout") {
+                                navController.navigate(
+                                    Route.HangoutPlanner.path + "?title=" + Uri.encode(w)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+
         item {
-            LiCard {
-                Text("Daftar pilihan (satu per baris)", color = c.text, fontWeight = FontWeight.SemiBold)
-                LiField(text, { setText(it) }, "Tempat / kuliner", singleLine = false, minLines = 4)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LiChip("Shuffle") { setText(items.shuffled().joinToString("\n")) }
-                    LiChip("Sort") { setText(items.sorted().joinToString("\n")) }
-                    LiChip("Dari Places") {
-                        if (places.isNotEmpty()) setText(places.joinToString("\n") { it.name })
-                    }
-                    LiChip("Dari Wishlist") {
-                        if (wishes.isNotEmpty()) setText(wishes.joinToString("\n") { it.title })
-                    }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(NavyDeep)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    "Daftar pilihan", color = Color.White,
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { setText(it) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(fieldBringIntoView)
+                        .onFocusEvent { state ->
+                            if (state.isFocused) {
+                                scope.launch {
+                                    // tunggu keyboard selesai naik, lalu tampilkan kolom
+                                    delay(300)
+                                    fieldBringIntoView.bringIntoView()
+                                }
+                            }
+                        },
+                    placeholder = { Text("Tempat / kuliner") },
+                    minLines = 4,
+                    singleLine = false,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Mint,
+                        unfocusedContainerColor = Mint,
+                        disabledContainerColor = Mint,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        disabledBorderColor = Color.Transparent,
+                        errorBorderColor = Color.Transparent,
+                        focusedTextColor = NavyDeep,
+                        unfocusedTextColor = NavyDeep,
+                        focusedPlaceholderColor = TextSecondary,
+                        unfocusedPlaceholderColor = TextSecondary,
+                        cursorColor = NavyDeep
+                    )
+                )
+                OrangePill("Dari Wishlist") {
+                    if (wishes.isNotEmpty()) setText(wishes.joinToString("\n") { it.title })
                 }
             }
         }
-        item { Text("Results", color = c.text, fontWeight = FontWeight.SemiBold) }
+
+        item {
+            Text(
+                "Results", color = NavyDeep,
+                fontSize = 18.sp, fontWeight = FontWeight.Bold
+            )
+        }
+
         if (results.isEmpty()) {
-            item { Text("Belum ada hasil.", color = c.textSecondary) }
+            item { Text("Belum ada hasil.", color = TextSecondary) }
         } else {
-            itemsIndexed(results) { i, r ->
+            // urutan pertama di atas, lalu ke bawah
+            val ordered = results.reversed()
+            itemsIndexed(ordered) { i, r ->
                 Row(
-                    Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(12.dp)).padding(12.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Mint)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // nomor urut sebagai highlight Lime
-                    Text("${results.size - i}.", color = Lime, fontWeight = FontWeight.Bold)
+                    Text("${i + 1}.", color = NavyDeep, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(8.dp))
-                    Text(r, color = c.text)
+                    Text(r, color = NavyDeep)
                 }
             }
             item {
                 TextButton(onClick = { results = emptyList(); store.results = emptyList() }) {
-                    Text("Hapus riwayat", color = c.text)
+                    Text("Hapus riwayat", color = NavyDeep, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -192,8 +353,6 @@ private fun wheelWinnerIndex(rotation: Float, count: Int): Int {
 
 @Composable
 private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier = Modifier) {
-    val palette = listOf(Navy, LiRoyal, Lime)
-    val pointerColor = Color.White
     val paint = remember {
         Paint().apply {
             isAntiAlias = true
@@ -207,14 +366,15 @@ private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier =
         val n = items.size
 
         if (n == 0) {
-            drawCircle(Navy, radius * 0.95f)
+            drawCircle(NavyDeep, radius * 0.95f)
         } else {
             val sweep = 360f / n
             rotate(rotation, pivot = center) {
                 items.forEachIndexed { i, label ->
-                    var color = palette[i % palette.size]
-                    // irisan terakhir tidak boleh sama warna dengan irisan pertama
-                    if (i == n - 1 && n > 1 && color == palette[0]) color = palette[1]
+                    // selang-seling biru dan mint
+                    var color = if (i % 2 == 0) NavyDeep else Mint
+                    // jumlah ganjil: irisan terakhir jangan sama dengan irisan pertama
+                    if (i == n - 1 && n > 1 && color == NavyDeep) color = NavyLight
                     val start = -90f + i * sweep
                     drawArc(
                         color = color,
@@ -227,8 +387,8 @@ private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier =
                     val mid = Math.toRadians((start + sweep / 2f).toDouble())
                     val x = center.x + (radius * 0.6f * cos(mid)).toFloat()
                     val y = center.y + (radius * 0.6f * sin(mid)).toFloat()
-                    // Lime terang: teks hitam. Navy dan Royal: teks putih
-                    paint.color = (if (color == Lime) Ink else Color.White).toArgb()
+                    // irisan mint: tulisan biru. irisan biru: tulisan putih
+                    paint.color = (if (color == Mint) NavyDeep else Color.White).toArgb()
                     paint.textSize = radius * 0.11f
                     drawIntoCanvas { canvas ->
                         val nc = canvas.nativeCanvas
@@ -241,18 +401,18 @@ private fun SpinWheel(items: List<String>, rotation: Float, modifier: Modifier =
             }
         }
 
-        // ring luar dan hub tengah
-        drawCircle(Lime, radius * 0.95f, style = Stroke(width = radius * 0.05f))
-        drawCircle(Ink, radius * 0.12f)
-        drawCircle(Lime, radius * 0.12f, style = Stroke(width = radius * 0.03f))
+        // garis luar kuning
+        drawCircle(Orange, radius * 0.95f, style = Stroke(width = radius * 0.05f))
+        // bulatan tengah merah
+        drawCircle(RedAccent, radius * 0.07f)
 
-        // pointer di atas
+        // panah merah di atas
         val pointer = Path().apply {
             moveTo(center.x, center.y - radius * 0.80f)
             lineTo(center.x - radius * 0.07f, center.y - radius * 1.0f)
             lineTo(center.x + radius * 0.07f, center.y - radius * 1.0f)
             close()
         }
-        drawPath(pointer, pointerColor)
+        drawPath(pointer, RedAccent)
     }
 }

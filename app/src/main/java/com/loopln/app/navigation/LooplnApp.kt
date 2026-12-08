@@ -1,17 +1,22 @@
 package com.loopln.app.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Favorite
@@ -20,17 +25,20 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -42,12 +50,14 @@ import com.loopln.app.data.ProfileStore
 import com.loopln.app.ui.screens.HangoutPlannerScreen
 import com.loopln.app.ui.screens.HomeScreen
 import com.loopln.app.ui.screens.NameScreen
+import com.loopln.app.ui.screens.PhotoCollectionScreen
 import com.loopln.app.ui.screens.PlaceholderScreen
 import com.loopln.app.ui.screens.RandomPickerScreen
 import com.loopln.app.ui.screens.SplitBillScreen
 import com.loopln.app.ui.screens.WelcomeScreen
 import com.loopln.app.ui.screens.WishlistScreen
-import com.loopln.app.ui.screens.PhotoCollectionScreen
+import com.loopln.app.ui.theme.NavyDeep
+import com.loopln.app.ui.theme.Slate
 
 private data class BottomTab(val route: Route, val label: String, val icon: ImageVector)
 
@@ -78,7 +88,7 @@ fun LooplnApp() {
         NavHost(
             navController = navController,
             startDestination = startRoute,
-            // ruang di bawah agar konten tidak tertutup kapsul
+            // ruang di bawah agar konten tidak tertutup navbar
             modifier = Modifier.padding(bottom = if (showBar) 96.dp else 0.dp)
         ) {
             composable(Route.Welcome.path) {
@@ -96,8 +106,10 @@ fun LooplnApp() {
             composable(Route.Split.path) { SplitBillScreen(name) }
             composable(Route.RandomPicker.path) { RandomPickerScreen(navController) }
             composable(Route.Wishlist.path) { WishlistScreen() }
-            composable(Route.Photos.path) { PhotoCollectionScreen(onBack = { navController.popBackStack() }) }
             composable(Route.MemoryRecap.path) { PlaceholderScreen("Recap") }
+            composable(Route.Photos.path) {
+                PhotoCollectionScreen(onBack = { navController.popBackStack() })
+            }
             composable(
                 route = Route.HangoutPlanner.path + "?title={title}",
                 arguments = listOf(navArgument("title") {
@@ -125,25 +137,27 @@ private fun FloatingNavBar(
     navController: NavController,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(28.dp)
     Row(
         modifier
             .navigationBarsPadding()
-            .padding(bottom = 12.dp)
-            .background(Color(0xFF1C1C1E), shape)   // abu gelap, lebar mengikuti isi
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+            .fillMaxWidth()
+            .height(72.dp)
+            .shadow(10.dp, shape, clip = false)
+            .background(Color.White, shape),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
             val selected = currentRoute == tab.route.path
             Box(
                 Modifier
-                    .width(if (selected) 64.dp else 48.dp)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (selected) Color(0xFF3A3A3C) else Color.Transparent)
-                    .clickable {
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
                         navController.navigate(tab.route.path) {
                             popUpTo(Route.Home.path) { saveState = true }
                             launchSingleTop = true
@@ -152,11 +166,43 @@ private fun FloatingNavBar(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    tab.icon, contentDescription = tab.label,
-                    tint = if (selected) Color.White else Color(0xFF8E8E93),
-                    modifier = Modifier.size(22.dp)
-                )
+                if (selected) {
+                    // lingkaran biru menonjol sedikit ke atas, label tetap di dalam bar
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .offset(y = (-10).dp)
+                                .size(48.dp)
+                                .shadow(6.dp, CircleShape)
+                                .background(NavyDeep, CircleShape)
+                                .border(3.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                tab.icon, contentDescription = tab.label,
+                                tint = Color.White, modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Text(
+                            tab.label, color = NavyDeep, fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.offset(y = (-8).dp)
+                        )
+                    }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            tab.icon, contentDescription = tab.label,
+                            tint = Slate, modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            tab.label, color = Slate, fontSize = 10.sp,
+                            maxLines = 1, softWrap = false,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
             }
         }
     }
