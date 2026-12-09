@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +29,10 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,11 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import com.loopln.app.data.ActivityRepository
 import com.loopln.app.data.BillState
@@ -54,33 +62,30 @@ import com.loopln.app.data.todayUtcMillis
 import com.loopln.app.navigation.Route
 import com.loopln.app.ui.components.CameraCapture
 import com.loopln.app.ui.components.ScreenHeader
-import com.loopln.app.ui.components.StatusChip
 import com.loopln.app.ui.components.rememberCameraController
-import com.loopln.app.ui.theme.Mint
-import com.loopln.app.ui.theme.NavyDeep
-import com.loopln.app.ui.theme.Orange
 import kotlinx.coroutines.delay
 
-// Warna biru untuk tombol kamera, ikon, dan teks Agenda
-private val DarkInk = NavyDeep
+private val RayoBaseCream = Color(0xFFF6EFE2)
+private val RayoCardIvory = Color(0xFFFCF7EE)
+private val RayoCardBorder = Color(0xFFE4D8C4)
+private val RayoTerracotta = Color(0xFFC84635)
+private val RayoMustard = Color(0xFFF5B73E)
+private val RayoBlushPink = Color(0xFFF7B7C4)
+private val RayoEspresso = Color(0xFF231F1E)
+private val RayoTaupe = Color(0xFF6E615A)
 
 private fun rupiah(v: Long): String =
     "Rp " + v.toString().reversed().chunked(3).joinToString(".").reversed()
 
-/** Jumlah tagihan yang belum dibayar dan banyak peserta yang belum bayar. */
 private fun unpaidOf(bill: BillState): Pair<Long, Int> {
-    if (bill.total <= 0L) return 0L to 0
-    // payers kosong = hanya pengguna sendiri, belum dibayar
-    if (bill.payers.isEmpty()) return bill.total to 1
-    val count = bill.payers.size
-    val per = bill.total / count
-    val rem = bill.total % count
     var sum = 0L
     var people = 0
-    bill.payers.forEachIndexed { i, p ->
-        if (!p.paid) {
-            sum += if (bill.manual) p.amount else per + if (i == 0) rem else 0L
-            people++
+    bill.folders.forEach { folder ->
+        folder.payers.forEach { p ->
+            if (!p.paid) {
+                sum += p.amount
+                people++
+            }
         }
     }
     return sum to people
@@ -92,7 +97,6 @@ private fun reminderText(daysLeft: Long): String = when {
     else -> "$daysLeft hari lagi"
 }
 
-/** Kartu biru navy untuk bagian Agenda, sudut tumpul. */
 @Composable
 private fun AgendaCard(
     modifier: Modifier = Modifier,
@@ -101,39 +105,67 @@ private fun AgendaCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(28.dp),
+                clip = false,
+                ambientColor = RayoEspresso.copy(alpha = 0.08f),
+                spotColor = RayoEspresso.copy(alpha = 0.14f)
+            )
             .clip(RoundedCornerShape(28.dp))
-            .background(NavyDeep)
+            .background(RayoCardIvory)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content
     )
 }
 
-/** Kartu kecil lebar berisi ikon plus untuk menambah rencana baru. */
 @Composable
-private fun AddPlanCard(onClick: () -> Unit) {
+private fun AddPlanCard(fontFamily: FontFamily?, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(NavyDeep)
+            .height(48.dp)
+            .shadow(
+                elevation = 6.dp,
+                shape = RoundedCornerShape(24.dp),
+                clip = false,
+                ambientColor = RayoEspresso.copy(alpha = 0.08f),
+                spotColor = RayoEspresso.copy(alpha = 0.14f)
+            )
+            .clip(RoundedCornerShape(24.dp))
+            .background(RayoCardIvory)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            Icons.Default.Add,
-            contentDescription = "Tambah rencana",
-            tint = Orange,
-            modifier = Modifier.size(26.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                Icons.Default.Add,
+                contentDescription = "Tambah rencana",
+                tint = RayoTerracotta,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "Tambah Rencana Baru",
+                color = RayoTerracotta,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = fontFamily
+            )
+        }
     }
 }
 
 @Composable
 fun HomeScreen(navController: NavController, name: String = "Teman") {
     val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val store = remember { SplitBillStore(ctx.applicationContext) }
     val camera = rememberCameraController()
+    val fontFamily = LocalTextStyle.current.fontFamily
 
     val hangouts by ActivityRepository.items.collectAsState()
     val today = todayUtcMillis()
@@ -141,14 +173,25 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
         .filter { it.dateMillis >= today }
         .minByOrNull { it.dateMillis }
 
-    // tagihan: hanya tampil kalau ada yang belum lunas
-    val bill = remember { SplitBillStore(ctx.applicationContext).load() }
+    var bill by remember { mutableStateOf(store.load()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                bill = store.load()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) {
+        bill = store.load()
+    }
+
     val (unpaidTotal, unpaidPeople) = unpaidOf(bill)
 
     val scroll = rememberScrollState()
     var showAgenda by rememberSaveable { mutableStateOf(false) }
 
-    // saat Agenda dibuka, otomatis scroll ke bawah sampai kartu terakhir terlihat
     LaunchedEffect(showAgenda) {
         if (showAgenda) {
             delay(300)
@@ -159,6 +202,7 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(RayoBaseCream)
             .statusBarsPadding()
             .verticalScroll(scroll)
             .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 32.dp),
@@ -170,75 +214,115 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
             controller = camera,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(440.dp)
-                .clip(RoundedCornerShape(48.dp))
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(36.dp))
+                .border(1.5.dp, RayoCardBorder, RoundedCornerShape(36.dp))
         )
 
-        // Kontrol di bawah kamera: koleksi foto, shutter, putar kamera
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.PhotoLibrary, contentDescription = "Koleksi foto",
-                tint = DarkInk,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable { navController.navigate(Route.Photos.path) }
-            )
             Box(
                 Modifier
-                    .size(78.dp)
-                    .border(4.dp, Orange, CircleShape)
-                    .padding(7.dp)
-                    .background(DarkInk, CircleShape)
+                    .size(52.dp)
+                    .clickable { navController.navigate(Route.Photos.path) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.PhotoLibrary,
+                    contentDescription = "Koleksi foto",
+                    tint = RayoTerracotta,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            Box(
+                Modifier
+                    .size(82.dp)
+                    .border(4.dp, RayoTerracotta, CircleShape)
+                    .padding(6.dp)
+                    .background(RayoMustard, CircleShape)
                     .clickable { camera.takePhoto() }
             )
-            Icon(
-                Icons.Default.Cameraswitch, contentDescription = "Putar kamera",
-                tint = DarkInk,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable { camera.flip() }
-            )
+
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .clickable { camera.flip() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Cameraswitch,
+                    contentDescription = "Putar kamera",
+                    tint = RayoTerracotta,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
 
-        // Tombol Agenda
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable { showAgenda = !showAgenda },
+                .clickable { showAgenda = !showAgenda }
+                .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Agenda", color = DarkInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "Agenda",
+                color = RayoEspresso,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = fontFamily
+            )
             Icon(
                 if (showAgenda) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = null, tint = DarkInk
+                contentDescription = null,
+                tint = RayoTerracotta,
+                modifier = Modifier.size(24.dp)
             )
         }
 
         if (showAgenda) {
-            // Hangout Planner: pengingat rencana terdekat
             AgendaCard(
                 modifier = Modifier.clickable { navController.navigate(Route.HangoutPlanner.path) }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Hangout Planner", color = Color.White,
-                        fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        text = "Hangout Planner",
+                        color = RayoEspresso,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = fontFamily,
                         modifier = Modifier.weight(1f)
                     )
                     if (next != null) {
                         val days = (next.dateMillis - today) / 86_400_000L
-                        Text(reminderText(days), color = Orange, fontWeight = FontWeight.Bold)
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(RayoMustard.copy(alpha = 0.2f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = reminderText(days),
+                                color = RayoTerracotta,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
                     }
                 }
                 if (next == null) {
                     Text(
-                        "Belum ada rencana hangout.",
-                        color = Mint, fontSize = 14.sp, fontWeight = FontWeight.Normal
+                        text = "Belum ada rencana hangout.",
+                        color = RayoTaupe,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFamily = fontFamily
                     )
                     Spacer(Modifier.height(4.dp))
                     Button(
@@ -248,32 +332,43 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
                             .height(52.dp),
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Orange,
-                            contentColor = NavyDeep
+                            containerColor = RayoTerracotta,
+                            contentColor = Color.White
                         )
                     ) {
-                        Text("Buat Rencana", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Buat Rencana",
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            fontFamily = fontFamily
+                        )
                     }
                 } else {
                     Text(
-                        next.title, color = Color.White,
-                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                        text = next.title,
+                        color = RayoEspresso,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = fontFamily
                     )
                     Text(
-                        listOf(formatDate(next.dateMillis), next.time, next.location)
+                        text = listOf(formatDate(next.dateMillis), next.time, next.location)
                             .filter { it.isNotBlank() }
                             .joinToString(" • "),
-                        color = Mint, fontSize = 14.sp
+                        color = RayoTaupe,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily
                     )
                 }
             }
 
-            // Tambah rencana baru: muncul di bawah rencana yang sudah ada
             if (next != null) {
-                AddPlanCard(onClick = { navController.navigate(Route.HangoutPlanner.path) })
+                AddPlanCard(
+                    fontFamily = fontFamily,
+                    onClick = { navController.navigate(Route.HangoutPlanner.path) }
+                )
             }
 
-            // Tagihan belum lunas: disembunyikan kalau tidak ada
             if (unpaidTotal > 0L) {
                 AgendaCard(
                     modifier = Modifier.clickable { navController.navigate(Route.Split.path) }
@@ -281,20 +376,38 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "Tagihan belum lunas", color = Color.White,
-                                fontSize = 20.sp, fontWeight = FontWeight.Bold
+                                text = "Tagihan belum lunas",
+                                color = RayoEspresso,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
                             )
                             Text(
-                                "${rupiah(unpaidTotal)} dari $unpaidPeople peserta",
-                                color = Mint, fontSize = 14.sp
+                                text = "${rupiah(unpaidTotal)} dari $unpaidPeople peserta",
+                                color = RayoTaupe,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
                             )
                         }
-                        StatusChip(text = "Belum", isSuccess = false)
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(RayoBlushPink.copy(alpha = 0.25f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Belum Lunas",
+                                color = RayoTerracotta,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
                     }
                 }
             }
 
-            // ruang besar di akhir supaya kartu terakhir tidak tertutup navbar bawah
             Spacer(Modifier.height(120.dp))
         }
     }

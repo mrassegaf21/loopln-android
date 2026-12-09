@@ -66,7 +66,7 @@ private fun Modifier.raisedCardSurface(
 @Composable
 private fun RecapBanner(
     title: String = "Recap",
-    subtitle: String = "Ringkasan rencana, patungan, dan kenangan bareng teman"
+    subtitle: String = "Kumpulan kenangan bareng teman"
 ) {
     val bannerShape = RoundedCornerShape(28.dp)
     Box(
@@ -100,7 +100,7 @@ private fun RecapBanner(
                 text = title,
                 color = Color.White,
                 fontSize = 26.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Medium
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -147,7 +147,7 @@ fun RecapScreen(
                         text = hangoutCount.toString(),
                         color = RayoEspresso,
                         fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                     Text(
                         text = "Rencana",
@@ -169,7 +169,7 @@ fun RecapScreen(
                         text = memoryCount.toString(),
                         color = RayoEspresso,
                         fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                     Text(
                         text = "Kenangan",
@@ -200,7 +200,7 @@ fun RecapScreen(
                     text = totalBill,
                     color = RayoEspresso,
                     fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
