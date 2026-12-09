@@ -1,13 +1,28 @@
 package com.loopln.app.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,28 +38,32 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,315 +71,435 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.loopln.app.data.BillFolder
-import com.loopln.app.data.BillPayer
 import com.loopln.app.data.BillState
+import com.loopln.app.data.Payer
 import com.loopln.app.data.SplitBillStore
-import com.loopln.app.ui.theme.Mint
-import com.loopln.app.ui.theme.NavyDeep
-import com.loopln.app.ui.theme.Orange
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.UUID
 
-private val FieldSlateBlue = Color(0xFF233E68)
-private val FieldPlaceholder = Color(0xFFB8C7DC)
+private val RayoBaseCream = Color(0xFFF6EFE2)
+private val RayoCardIvory = Color(0xFFFCF7EE)
+private val RayoCardHighlight = Color(0xFFFFFFFF)
+private val RayoFieldBg = Color(0xFFF2E9DA)
+private val RayoTerracotta = Color(0xFFC84635)
+private val RayoMustard = Color(0xFFF5B73E)
+private val RayoBlushPink = Color(0xFFF7B7C4)
+private val RayoSkyBlue = Color(0xFFB4CFE0)
+private val RayoEspresso = Color(0xFF231F1E)
+private val RayoTaupe = Color(0xFF6E615A)
 
-private enum class SplitSubPage {
-    HOME, EQUAL, MANUAL
+private data class ManualPersonInput(
+    val name: String = "",
+    val amountText: String = ""
+)
+
+private enum class SplitSubScreen {
+    HUB, EQUAL, MANUAL
+}
+
+private fun formatThousands(raw: String): String {
+    val digits = raw.filter { it.isDigit() }.trimStart('0')
+    if (digits.isEmpty()) return ""
+    return digits.reversed().chunked(3).joinToString(".").reversed()
 }
 
 private fun rupiah(v: Long): String =
-    (if (v < 0) "-" else "") + "Rp" + Math.abs(v).toString().reversed().chunked(3).joinToString(".").reversed()
+    "Rp " + v.toString().reversed().chunked(3).joinToString(".").reversed()
 
-private class RupiahVisualTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val digits = text.text.filter(Char::isDigit)
-        if (digits.isEmpty()) {
-            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
-        }
-        val formatted = rupiah(digits.toLong())
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int = formatted.length
-            override fun transformedToOriginal(offset: Int): Int = digits.length
-        }
-        return TransformedText(AnnotatedString(formatted), offsetMapping)
-    }
-}
+private fun parseAmount(raw: String): Long =
+    raw.filter { it.isDigit() }.toLongOrNull() ?: 0L
+
+private fun Modifier.raisedCardSurface(
+    baseColor: Color,
+    highlightColor: Color = RayoCardHighlight,
+    shape: Shape = RoundedCornerShape(28.dp),
+    elevation: Dp = 10.dp
+): Modifier = this
+    .shadow(
+        elevation = elevation,
+        shape = shape,
+        clip = false,
+        ambientColor = RayoEspresso.copy(alpha = 0.12f),
+        spotColor = RayoEspresso.copy(alpha = 0.20f)
+    )
+    .clip(shape)
+    .background(
+        brush = Brush.verticalGradient(
+            0.0f to highlightColor.copy(alpha = 0.75f),
+            0.14f to baseColor,
+            1.0f to baseColor
+        )
+    )
 
 @Composable
-private fun SplitTopBanner(
+private fun SplitBanner(
     title: String,
     subtitle: String,
-    onBack: (() -> Unit)? = null
+    fontFamily: FontFamily?,
+    showBack: Boolean = false,
+    onBack: () -> Unit = {}
 ) {
+    val bannerShape = RoundedCornerShape(28.dp)
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(NavyDeep)
+            .raisedCardSurface(
+                baseColor = RayoTerracotta,
+                highlightColor = Color(0xFFE56A58),
+                shape = bannerShape,
+                elevation = 12.dp
+            )
     ) {
         Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .offset(x = 30.dp, y = (-30).dp)
                 .size(120.dp)
-                .background(Orange, CircleShape)
+                .background(RayoMustard.copy(alpha = 0.9f), CircleShape)
         )
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
                 .offset(x = (-48).dp, y = 28.dp)
                 .size(72.dp)
-                .background(Mint.copy(alpha = 0.35f), CircleShape)
+                .background(RayoBlushPink.copy(alpha = 0.55f), CircleShape)
         )
-        Column(
-            Modifier.padding(start = 20.dp, end = 64.dp, top = 24.dp, bottom = 24.dp)
+        Row(
+            modifier = Modifier.padding(start = 24.dp, end = 64.dp, top = 28.dp, bottom = 28.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBack != null) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Kembali",
-                            tint = Orange
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
+            if (showBack) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Kembali",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
+                Spacer(Modifier.width(12.dp))
+            }
+            Column {
                 Text(
                     text = title,
                     color = Color.White,
                     fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = fontFamily
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 14.sp,
+                    fontFamily = fontFamily
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                color = Mint,
-                fontSize = 14.sp
-            )
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LabeledSplitField(
+private fun SplitField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
+    fontFamily: FontFamily?,
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    trailingPlusClick: (() -> Unit)? = null
+    trailingIcon: (@Composable () -> Unit)? = null
 ) {
-    val scope = rememberCoroutineScope()
-    val bringIntoView = remember { BringIntoViewRequester() }
-
     Column(
-        modifier = modifier
-            .bringIntoViewRequester(bringIntoView)
-            .onFocusEvent { state ->
-                if (state.isFocused) {
-                    scope.launch {
-                        delay(250)
-                        bringIntoView.bringIntoView()
-                    }
-                }
-            },
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = label,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 4.dp)
+            color = RayoTerracotta,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = fontFamily
         )
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(placeholder, color = FieldPlaceholder) },
-            trailingIcon = if (trailingPlusClick != null) {
-                {
-                    IconButton(onClick = trailingPlusClick) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Tambah nama",
-                            tint = Orange
-                        )
-                    }
-                }
-            } else {
-                null
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(RayoFieldBg),
+            placeholder = {
+                Text(
+                    text = placeholder,
+                    color = RayoTaupe.copy(alpha = 0.85f),
+                    fontSize = 14.sp,
+                    fontFamily = fontFamily
+                )
             },
+            trailingIcon = trailingIcon,
             singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            visualTransformation = visualTransformation,
+            shape = RoundedCornerShape(18.dp),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = FieldSlateBlue,
-                unfocusedContainerColor = FieldSlateBlue,
-                disabledContainerColor = FieldSlateBlue,
-                focusedBorderColor = Orange.copy(alpha = 0.55f),
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = RayoFieldBg,
+                disabledContainerColor = RayoFieldBg,
+                focusedBorderColor = Color.Transparent,
                 unfocusedBorderColor = Color.Transparent,
                 disabledBorderColor = Color.Transparent,
-                errorBorderColor = Color.Transparent,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                cursorColor = Orange
+                focusedTextColor = RayoEspresso,
+                unfocusedTextColor = RayoEspresso,
+                cursorColor = RayoTerracotta
             )
         )
     }
 }
 
 @Composable
-private fun PayerRowItem(
-    payer: BillPayer,
-    onTogglePaid: () -> Unit
+private fun ModeChoiceCard(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    containerColor: Color,
+    iconBoxColor: Color,
+    fontFamily: FontFamily?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    val paid = payer.paid
-    val rowBg = if (paid) Color(0xFF3A3F47) else Color.White.copy(alpha = 0.08f)
-    val textColor = if (paid) Color(0xFF9EA4B0) else Color.White
-    val amountColor = if (paid) Color(0xFF8C929E) else Orange
-    val strike = if (paid) TextDecoration.LineThrough else TextDecoration.None
+    val cardShape = RoundedCornerShape(28.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scope = rememberCoroutineScope()
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(rowBg)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "mode_card_scale"
+    )
+    val iconRotate by animateFloatAsState(
+        targetValue = if (isPressed) -8f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "mode_icon_rotate"
+    )
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(cardShape)
+            .background(containerColor)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true)
+            ) {
+                scope.launch {
+                    delay(90)
+                    onClick()
+                }
+            }
+            .padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = payer.name,
-                color = textColor,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                textDecoration = strike
-            )
-            Text(
-                text = rupiah(payer.amount),
-                color = amountColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                textDecoration = strike
-            )
-            Text(
-                text = if (paid) "Sudah Bayar" else "Belum Bayar",
-                color = textColor,
-                fontSize = 12.sp,
-                textDecoration = strike
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .graphicsLayer { rotationZ = iconRotate }
+                .clip(RoundedCornerShape(14.dp))
+                .background(iconBoxColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = RayoTerracotta,
+                modifier = Modifier.size(22.dp)
             )
         }
-
-        Button(
-            onClick = onTogglePaid,
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (paid) Color(0xFF555B66) else Orange,
-                contentColor = if (paid) Color(0xFFD0D5DD) else NavyDeep
-            )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = if (paid) "Sudah Bayar" else "Tandai Bayar",
-                color = if (paid) Color(0xFFD0D5DD) else NavyDeep,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
+                text = title,
+                color = RayoEspresso,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = fontFamily,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = description,
+                color = RayoEspresso.copy(alpha = 0.78f),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontFamily = fontFamily,
+                textAlign = TextAlign.Center
             )
         }
     }
 }
 
 @Composable
-private fun BillFolderCard(
+private fun FolderCard(
     folder: BillFolder,
     expanded: Boolean,
+    fontFamily: FontFamily?,
     onToggleExpand: () -> Unit,
-    onTogglePayerPaid: (payerIndex: Int) -> Unit,
+    onTogglePaid: (payerIndex: Int) -> Unit,
     onDeleteFolder: () -> Unit
 ) {
-    val allPaid = folder.payers.isNotEmpty() && folder.payers.all { it.paid }
     val paidCount = folder.payers.count { it.paid }
-    val folderBg = if (allPaid) Color(0xFF2B2F36) else NavyDeep
-    val titleColor = if (allPaid) Color(0xFF9EA4B0) else Color.White
-    val subColor = if (allPaid) Color(0xFF8C929E) else Orange
-    val iconColor = if (allPaid) Color(0xFF9EA4B0) else Orange
-    val titleStrike = if (allPaid) TextDecoration.LineThrough else TextDecoration.None
-
-    val sortedPayers = remember(folder.payers) {
-        folder.payers.mapIndexed { idx, p -> idx to p }
-            .sortedBy { (_, p) -> if (p.paid) 1 else 0 }
-    }
+    val totalCount = folder.payers.size
+    val allPaid = totalCount > 0 && paidCount == totalCount
+    val cardShape = RoundedCornerShape(28.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(folderBg)
-            .animateContentSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .clip(cardShape)
+            .background(RayoCardIvory)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onToggleExpand() },
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = folder.title.ifBlank { "Tanpa Judul" },
+                        color = RayoEspresso,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = fontFamily
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (allPaid) RayoSkyBlue.copy(alpha = 0.45f)
+                                else RayoBlushPink.copy(alpha = 0.4f)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (allPaid) "Lunas" else "$paidCount/$totalCount lunas",
+                            color = if (allPaid) RayoEspresso else RayoTerracotta,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
                 Text(
-                    text = folder.title,
-                    color = titleColor,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    textDecoration = titleStrike
-                )
-                Text(
-                    text = "${folder.modeLabel} · Total ${rupiah(folder.total)} ($paidCount/${folder.payers.size} lunas)",
-                    color = subColor,
+                    text = "${folder.modeLabel} • Total ${rupiah(folder.totalAmount)}",
+                    color = RayoTaupe,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textDecoration = titleStrike
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = fontFamily
                 )
             }
             Icon(
-                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (expanded) "Tutup folder" else "Buka folder",
-                tint = iconColor,
-                modifier = Modifier.size(28.dp)
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (expanded) "Tutup rincian" else "Buka rincian",
+                tint = RayoTerracotta,
+                modifier = Modifier.size(24.dp)
             )
         }
 
         if (expanded) {
-            sortedPayers.forEach { (originalIdx, payer) ->
-                PayerRowItem(
-                    payer = payer,
-                    onTogglePaid = { onTogglePayerPaid(originalIdx) }
-                )
+            Spacer(Modifier.height(2.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                folder.payers.forEachIndexed { idx, payer ->
+                    val itemShape = RoundedCornerShape(18.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(itemShape)
+                            .background(RayoBaseCream)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = payer.name.ifBlank { "Peserta ${idx + 1}" },
+                                color = RayoEspresso,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily,
+                                textDecoration = if (payer.paid) TextDecoration.LineThrough else TextDecoration.None
+                            )
+                            Text(
+                                text = rupiah(payer.amount),
+                                color = if (payer.paid) RayoTaupe else RayoTerracotta,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = fontFamily,
+                                textDecoration = if (payer.paid) TextDecoration.LineThrough else TextDecoration.None
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (payer.paid) RayoCardIvory else RayoMustard)
+                                .clickable { onTogglePaid(idx) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (payer.paid) "Sudah Bayar" else "Tandai Bayar",
+                                color = if (payer.paid) RayoTaupe else RayoEspresso,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                }
             }
 
             Row(
@@ -369,9 +508,11 @@ private fun BillFolderCard(
             ) {
                 TextButton(onClick = onDeleteFolder) {
                     Text(
-                        "Hapus Folder",
-                        color = if (allPaid) Color(0xFF9EA4B0) else Orange,
-                        fontWeight = FontWeight.SemiBold
+                        text = "Hapus Folder",
+                        color = RayoTerracotta,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = fontFamily
                     )
                 }
             }
@@ -380,490 +521,709 @@ private fun BillFolderCard(
 }
 
 @Composable
-fun SplitBillScreen(userName: String) {
-    val ctx = LocalContext.current
-    val store = remember { SplitBillStore(ctx.applicationContext) }
-    var bill by remember { mutableStateOf(store.load()) }
-    var page by remember { mutableStateOf(SplitSubPage.HOME) }
-
-    BackHandler(enabled = page != SplitSubPage.HOME) {
-        page = SplitSubPage.HOME
-    }
-
-    val expandedFolders = remember { mutableStateMapOf<String, Boolean>() }
-
-    // Form Bagi Rata
-    var eqItemName by remember { mutableStateOf("") }
-    var eqTotalRaw by remember { mutableStateOf("") }
-    var eqPeopleCountRaw by remember { mutableStateOf("") }
-    var eqNameInput by remember { mutableStateOf("") }
-    val eqNames = remember { mutableStateListOf<String>() }
-
-    // Form Manual
-    var manItemName by remember { mutableStateOf("") }
-    var manTotalRaw by remember { mutableStateOf("") }
-    var manPeopleCountRaw by remember { mutableStateOf("") }
-    val manNames = remember { mutableStateListOf<String>() }
-    val manAmountsRaw = remember { mutableStateListOf<String>() }
-
-    fun syncManRows(count: Int) {
-        val target = count.coerceIn(0, 20)
-        while (manNames.size < target) {
-            manNames.add("")
-            manAmountsRaw.add("")
-        }
-        while (manNames.size > target) {
-            manNames.removeAt(manNames.lastIndex)
-            manAmountsRaw.removeAt(manAmountsRaw.lastIndex)
-        }
-    }
-
-    fun saveBill(updated: BillState) {
-        bill = updated
-        store.save(updated)
-    }
-
-    fun togglePaidInFolder(folderId: String, payerIdx: Int) {
-        val updatedFolders = bill.folders.map { folder ->
-            if (folder.id == folderId) {
-                val nextPayers = folder.payers.mapIndexed { idx, p ->
-                    if (idx == payerIdx) p.copy(paid = !p.paid) else p
-                }
-                folder.copy(payers = nextPayers)
-            } else {
-                folder
+private fun MiniAboveNavbarNotice(message: String?, fontFamily: FontFamily?) {
+    AnimatedVisibility(
+        visible = message != null,
+        enter = fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 2 },
+        exit = fadeOut(tween(150)) + slideOutVertically(tween(180)) { it / 2 }
+    ) {
+        Box(
+            modifier = Modifier
+                .navigationBarsPadding()
+                .padding(bottom = 96.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(RayoEspresso.copy(alpha = 0.92f))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = message.orEmpty(),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = fontFamily,
+                    maxLines = 1
+                )
             }
         }
-        saveBill(bill.copy(folders = updatedFolders))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SplitBillScreen() {
+    val ctx = LocalContext.current
+    val store = remember { SplitBillStore(ctx.applicationContext) }
+    val fontFamily = LocalTextStyle.current.fontFamily
+
+    var billState by remember { mutableStateOf(store.load()) }
+    var screen by remember { mutableStateOf(SplitSubScreen.HUB) }
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+
+    var itemTitle by remember { mutableStateOf("") }
+    var totalPriceText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    var peopleCountText by remember { mutableStateOf("") }
+    var participantInput by remember { mutableStateOf("") }
+    val equalParticipants = remember { mutableStateListOf<String>() }
+
+    var manualPeopleCountText by remember { mutableStateOf("") }
+    val manualInputs = remember { mutableStateListOf<ManualPersonInput>() }
+
+    var expandedFolderId by remember(billState.folders) {
+        mutableStateOf(billState.folders.firstOrNull()?.id)
+    }
+
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(1800)
+            toastMessage = null
+        }
+    }
+
+    fun persist(nextState: BillState) {
+        billState = nextState
+        store.save(nextState)
+    }
+
+    fun syncManualSlots(rawCount: String) {
+        val digits = rawCount.filter { it.isDigit() }.take(2)
+        manualPeopleCountText = digits
+        val targetCount = (digits.toIntOrNull() ?: 0).coerceAtMost(20)
+        while (manualInputs.size < targetCount) {
+            manualInputs.add(ManualPersonInput())
+        }
+        while (manualInputs.size > targetCount) {
+            manualInputs.removeAt(manualInputs.lastIndex)
+        }
+        errorMsg = null
+    }
+
+    fun resetForm() {
+        itemTitle = ""
+        totalPriceText = ""
+        errorMsg = null
+        peopleCountText = ""
+        participantInput = ""
+        equalParticipants.clear()
+        manualPeopleCountText = ""
+        manualInputs.clear()
+    }
+
+    BackHandler(enabled = screen != SplitSubScreen.HUB) {
+        resetForm()
+        screen = SplitSubScreen.HUB
+    }
+
+    fun addEqualParticipant() {
+        val cleaned = participantInput.trim()
+        if (cleaned.isNotEmpty() && equalParticipants.size < 20) {
+            equalParticipants.add(cleaned)
+            participantInput = ""
+            errorMsg = null
+        }
+    }
+
+    fun saveEqualFolder() {
+        val total = parseAmount(totalPriceText)
+        val typedCount = peopleCountText.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val count = when {
+            equalParticipants.isNotEmpty() && typedCount > 0 -> maxOf(equalParticipants.size, typedCount)
+            equalParticipants.isNotEmpty() -> equalParticipants.size
+            else -> typedCount
+        }
+
+        if (itemTitle.isBlank()) {
+            errorMsg = "Nama item wajib diisi"
+            return
+        }
+        if (total <= 0L) {
+            errorMsg = "Total harga wajib diisi"
+            return
+        }
+        if (count < 2) {
+            errorMsg = "Minimal 2 orang untuk bagi rata"
+            return
+        }
+
+        val baseShare = total / count
+        val remainder = (total % count).toInt()
+        val payers = (0 until count).map { idx ->
+            val name = equalParticipants.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: "Peserta ${idx + 1}"
+            val share = baseShare + if (idx < remainder) 1L else 0L
+            Payer(name = name, amount = share, paid = false)
+        }
+
+        val newFolder = BillFolder(
+            id = System.currentTimeMillis().toString(),
+            title = itemTitle.trim(),
+            modeLabel = "Bagi Rata",
+            totalAmount = total,
+            payers = payers
+        )
+
+        persist(billState.copy(folders = listOf(newFolder) + billState.folders))
+        expandedFolderId = newFolder.id
+        resetForm()
+        screen = SplitSubScreen.HUB
+        toastMessage = "Folder ditambahkan"
+    }
+
+    fun saveManualFolder() {
+        val count = manualPeopleCountText.toIntOrNull() ?: manualInputs.size
+        if (itemTitle.isBlank()) {
+            errorMsg = "Nama item wajib diisi"
+            return
+        }
+        if (count < 1 || manualInputs.isEmpty()) {
+            errorMsg = "Masukkan jumlah orang minimal 1"
+            return
+        }
+
+        val payers = manualInputs.mapIndexed { idx, entry ->
+            Payer(
+                name = entry.name.trim().ifBlank { "Peserta ${idx + 1}" },
+                amount = parseAmount(entry.amountText),
+                paid = false
+            )
+        }
+
+        val enteredTotal = parseAmount(totalPriceText)
+        val sumPayers = payers.sumOf { it.amount }
+        val finalTotal = if (enteredTotal > 0L) enteredTotal else sumPayers
+
+        val newFolder = BillFolder(
+            id = System.currentTimeMillis().toString(),
+            title = itemTitle.trim(),
+            modeLabel = "Manual",
+            totalAmount = finalTotal,
+            payers = payers
+        )
+
+        persist(billState.copy(folders = listOf(newFolder) + billState.folders))
+        expandedFolderId = newFolder.id
+        resetForm()
+        screen = SplitSubScreen.HUB
+        toastMessage = "Folder ditambahkan"
+    }
+
+    fun togglePaid(folderId: String, payerIndex: Int) {
+        val updatedFolders = billState.folders.map { folder ->
+            if (folder.id != folderId) folder
+            else {
+                val updatedPayers = folder.payers.mapIndexed { idx, p ->
+                    if (idx == payerIndex) p.copy(paid = !p.paid) else p
+                }
+                folder.copy(payers = updatedPayers)
+            }
+        }
+        persist(billState.copy(folders = updatedFolders))
     }
 
     fun deleteFolder(folderId: String) {
-        expandedFolders.remove(folderId)
-        saveBill(bill.copy(folders = bill.folders.filterNot { it.id == folderId }))
+        persist(billState.copy(folders = billState.folders.filterNot { it.id == folderId }))
+        toastMessage = "Folder dihapus"
     }
 
-    val orderedFolders = remember(bill.folders) {
-        val active = bill.folders.filter { f -> f.payers.isEmpty() || !f.payers.all { it.paid } }
-        val completed = bill.folders.filter { f -> f.payers.isNotEmpty() && f.payers.all { it.paid } }
-        active + completed
-    }
-
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 140.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(RayoBaseCream)
     ) {
-        when (page) {
-            SplitSubPage.HOME -> {
-                item {
-                    SplitTopBanner(
-                        title = "Split Bill",
-                        subtitle = "Pilih cara membagi lalu simpan jadi folder item"
-                    )
-                }
-
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(NavyDeep)
-                                .clickable { page = SplitSubPage.EQUAL }
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                "Bagi Rata",
-                                color = Orange,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "Total dibagi sama rata ke beberapa orang",
-                                color = Color.White,
-                                fontSize = 13.sp
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(NavyDeep)
-                                .clickable {
-                                    syncManRows(manPeopleCountRaw.toIntOrNull() ?: 0)
-                                    page = SplitSubPage.MANUAL
-                                }
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                "Manual",
-                                color = Orange,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "Atur nominal berbeda untuk tiap orang",
-                                color = Color.White,
-                                fontSize = 13.sp
+        AnimatedContent(
+            targetState = screen,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+            transitionSpec = {
+                val goingForward = targetState != SplitSubScreen.HUB
+                val enter = slideInHorizontally(
+                    animationSpec = tween(260)
+                ) { fullWidth -> if (goingForward) fullWidth / 4 else -fullWidth / 4 } +
+                        fadeIn(animationSpec = tween(220))
+                val exit = slideOutHorizontally(
+                    animationSpec = tween(220)
+                ) { fullWidth -> if (goingForward) -fullWidth / 5 else fullWidth / 5 } +
+                        fadeOut(animationSpec = tween(180))
+                enter togetherWith exit
+            },
+            label = "split_sub_screen_transition"
+        ) { currentSubScreen ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 140.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                when (currentSubScreen) {
+                    SplitSubScreen.HUB -> {
+                        item {
+                            SplitBanner(
+                                title = "Split Bill",
+                                subtitle = "Split bill bareng teman",
+                                fontFamily = fontFamily
                             )
                         }
-                    }
-                }
 
-                if (orderedFolders.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "Folder Tagihan",
-                            color = NavyDeep,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-
-                    items(orderedFolders, key = { it.id }) { folder ->
-                        val isExpanded = expandedFolders[folder.id] ?: false
-                        BillFolderCard(
-                            folder = folder,
-                            expanded = isExpanded,
-                            onToggleExpand = { expandedFolders[folder.id] = !isExpanded },
-                            onTogglePayerPaid = { idx -> togglePaidInFolder(folder.id, idx) },
-                            onDeleteFolder = { deleteFolder(folder.id) }
-                        )
-                    }
-                }
-            }
-
-            SplitSubPage.EQUAL -> {
-                item {
-                    SplitTopBanner(
-                        title = "Bagi Rata",
-                        subtitle = "Rincian item, jumlah orang, dan nama peserta",
-                        onBack = { page = SplitSubPage.HOME }
-                    )
-                }
-
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(NavyDeep)
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            "Rincian",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        LabeledSplitField(
-                            label = "Nama Item",
-                            value = eqItemName,
-                            onValueChange = { eqItemName = it },
-                            placeholder = "Misal: Kopi & Makan",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        LabeledSplitField(
-                            label = "Total Harga",
-                            value = eqTotalRaw,
-                            onValueChange = { raw -> eqTotalRaw = raw.filter(Char::isDigit).take(12) },
-                            placeholder = "Rp0",
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardType = KeyboardType.Number,
-                            visualTransformation = RupiahVisualTransformation()
-                        )
-                        LabeledSplitField(
-                            label = "Jumlah Orang",
-                            value = eqPeopleCountRaw,
-                            onValueChange = { raw -> eqPeopleCountRaw = raw.filter(Char::isDigit).take(2) },
-                            placeholder = "Masukkan jumlah orang",
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardType = KeyboardType.Number
-                        )
-                        LabeledSplitField(
-                            label = "Nama Peserta",
-                            value = eqNameInput,
-                            onValueChange = { eqNameInput = it },
-                            placeholder = "Masukkan nama lalu tekan +",
-                            modifier = Modifier.fillMaxWidth(),
-                            trailingPlusClick = {
-                                val clean = eqNameInput.trim()
-                                if (clean.isNotEmpty()) {
-                                    eqNames.add(clean)
-                                    eqNameInput = ""
-                                }
-                            }
-                        )
-
-                        if (eqNames.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                eqNames.forEachIndexed { idx, n ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "${idx + 1}. $n",
-                                            color = Mint,
-                                            fontSize = 14.sp,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        TextButton(onClick = { eqNames.removeAt(idx) }) {
-                                            Text("Hapus", color = Orange)
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    text = "Pilih Cara Membagi",
+                                    color = RayoEspresso,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    ModeChoiceCard(
+                                        title = "Bagi Rata",
+                                        description = "Total dibagi sama rata ke beberapa orang",
+                                        icon = Icons.Default.Calculate,
+                                        containerColor = RayoBlushPink.copy(alpha = 0.65f),
+                                        iconBoxColor = RayoCardIvory,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            resetForm()
+                                            screen = SplitSubScreen.EQUAL
                                         }
-                                    }
-                                }
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                val total = eqTotalRaw.toLongOrNull() ?: 0L
-                                val targetCount = (eqPeopleCountRaw.toIntOrNull() ?: 0)
-                                    .coerceAtLeast(eqNames.size)
-                                    .coerceAtLeast(1)
-
-                                val finalNames = (0 until targetCount).map { idx ->
-                                    eqNames.getOrNull(idx)?.takeIf { it.isNotBlank() }
-                                        ?: if (idx == 0) userName else "Orang ${idx + 1}"
-                                }
-
-                                val per = total / targetCount
-                                val rem = total % targetCount
-                                val folderTitle = eqItemName.trim().ifBlank { "Item Bagi Rata" }
-
-                                val createdPayers = finalNames.mapIndexed { idx, person ->
-                                    BillPayer(
-                                        name = person,
-                                        amount = per + if (idx == 0) rem else 0L,
-                                        paid = false
+                                    )
+                                    ModeChoiceCard(
+                                        title = "Manual",
+                                        description = "Atur nominal berbeda untuk tiap orang",
+                                        icon = Icons.Default.Edit,
+                                        containerColor = RayoSkyBlue.copy(alpha = 0.55f),
+                                        iconBoxColor = RayoCardIvory,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            resetForm()
+                                            screen = SplitSubScreen.MANUAL
+                                        }
                                     )
                                 }
+                            }
+                        }
 
-                                val newId = UUID.randomUUID().toString()
-                                val newFolder = BillFolder(
-                                    id = newId,
-                                    title = folderTitle,
-                                    modeLabel = "Bagi Rata · ${rupiah(per)}/orang",
-                                    total = total,
-                                    payers = createdPayers
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Folder Tagihan (${billState.folders.size})",
+                                    color = RayoEspresso,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
                                 )
+                                Text(
+                                    text = "Kelola patungan bersama teman",
+                                    color = RayoTaupe,
+                                    fontSize = 13.sp,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                        }
 
-                                expandedFolders[newId] = true
-                                saveBill(bill.copy(folders = listOf(newFolder) + bill.folders))
-
-                                eqItemName = ""
-                                eqTotalRaw = ""
-                                eqPeopleCountRaw = ""
-                                eqNameInput = ""
-                                eqNames.clear()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Orange,
-                                contentColor = NavyDeep
-                            )
-                        ) {
-                            Text("Simpan ke Folder", color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (billState.folders.isEmpty()) {
+                            item {
+                                val emptyShape = RoundedCornerShape(28.dp)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(emptyShape)
+                                        .background(RayoCardIvory)
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = RayoTerracotta,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                    Text(
+                                        text = "Belum ada folder tagihan",
+                                        color = RayoEspresso,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = fontFamily,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "Pilih Bagi Rata atau Manual di atas untuk mulai mencatat patungan.",
+                                        color = RayoTaupe,
+                                        fontSize = 13.sp,
+                                        fontFamily = fontFamily,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        } else {
+                            items(billState.folders, key = { it.id }) { folder ->
+                                FolderCard(
+                                    folder = folder,
+                                    expanded = expandedFolderId == folder.id,
+                                    fontFamily = fontFamily,
+                                    onToggleExpand = {
+                                        expandedFolderId = if (expandedFolderId == folder.id) null else folder.id
+                                    },
+                                    onTogglePaid = { idx -> togglePaid(folder.id, idx) },
+                                    onDeleteFolder = { deleteFolder(folder.id) }
+                                )
+                            }
                         }
                     }
-                }
 
-                if (orderedFolders.isNotEmpty()) {
-                    item {
-                        Text(
-                            "Folder Tersimpan",
-                            color = NavyDeep,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    items(orderedFolders, key = { "eq_f_${it.id}" }) { folder ->
-                        val isExpanded = expandedFolders[folder.id] ?: false
-                        BillFolderCard(
-                            folder = folder,
-                            expanded = isExpanded,
-                            onToggleExpand = { expandedFolders[folder.id] = !isExpanded },
-                            onTogglePayerPaid = { idx -> togglePaidInFolder(folder.id, idx) },
-                            onDeleteFolder = { deleteFolder(folder.id) }
-                        )
-                    }
-                }
-            }
+                    SplitSubScreen.EQUAL -> {
+                        item {
+                            SplitBanner(
+                                title = "Bagi Rata",
+                                subtitle = "Rincian item, jumlah orang, dan nama peserta",
+                                fontFamily = fontFamily,
+                                showBack = true,
+                                onBack = {
+                                    resetForm()
+                                    screen = SplitSubScreen.HUB
+                                }
+                            )
+                        }
 
-            SplitSubPage.MANUAL -> {
-                item {
-                    SplitTopBanner(
-                        title = "Manual",
-                        subtitle = "Atur nama dan nominal masing-masing peserta",
-                        onBack = { page = SplitSubPage.HOME }
-                    )
-                }
-
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(NavyDeep)
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            "Rincian",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        LabeledSplitField(
-                            label = "Nama Item",
-                            value = manItemName,
-                            onValueChange = { manItemName = it },
-                            placeholder = "Misal: Nongki & Kuliner",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        LabeledSplitField(
-                            label = "Total Harga",
-                            value = manTotalRaw,
-                            onValueChange = { raw -> manTotalRaw = raw.filter(Char::isDigit).take(12) },
-                            placeholder = "Rp0",
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardType = KeyboardType.Number,
-                            visualTransformation = RupiahVisualTransformation()
-                        )
-                        LabeledSplitField(
-                            label = "Jumlah Orang",
-                            value = manPeopleCountRaw,
-                            onValueChange = { raw ->
-                                val cleanDigits = raw.filter(Char::isDigit).take(2)
-                                manPeopleCountRaw = cleanDigits
-                                syncManRows(cleanDigits.toIntOrNull() ?: 0)
-                            },
-                            placeholder = "Masukkan berapa orang",
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardType = KeyboardType.Number
-                        )
-
-                        for (idx in manNames.indices) {
+                        item {
+                            val formShape = RoundedCornerShape(28.dp)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .clip(formShape)
+                                    .background(RayoCardIvory)
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Text(
-                                    "Orang ke-${idx + 1}",
-                                    color = Mint,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = "Rincian",
+                                    color = RayoEspresso,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
                                 )
-                                LabeledSplitField(
-                                    label = "Nama",
-                                    value = manNames[idx],
-                                    onValueChange = { manNames[idx] = it },
-                                    placeholder = "Masukkan nama",
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                LabeledSplitField(
-                                    label = "Nominal Manual",
-                                    value = manAmountsRaw[idx],
-                                    onValueChange = { raw ->
-                                        manAmountsRaw[idx] = raw.filter(Char::isDigit).take(12)
-                                    },
-                                    placeholder = "Rp0",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    keyboardType = KeyboardType.Number,
-                                    visualTransformation = RupiahVisualTransformation()
-                                )
-                            }
-                        }
 
-                        Button(
-                            onClick = {
-                                val folderTitle = manItemName.trim().ifBlank { "Item Manual" }
-                                val createdPayers = manNames.indices.map { idx ->
-                                    val personName = manNames[idx].trim().ifBlank { "Orang ${idx + 1}" }
-                                    val personAmt = manAmountsRaw[idx].toLongOrNull() ?: 0L
-                                    BillPayer(
-                                        name = personName,
-                                        amount = personAmt,
-                                        paid = false
+                                SplitField(
+                                    label = "Nama Item",
+                                    value = itemTitle,
+                                    onValueChange = { itemTitle = it.take(50) },
+                                    placeholder = "Misal: Kopi & Makan",
+                                    fontFamily = fontFamily
+                                )
+
+                                SplitField(
+                                    label = "Total Harga",
+                                    value = totalPriceText,
+                                    onValueChange = { totalPriceText = formatThousands(it) },
+                                    placeholder = "0",
+                                    fontFamily = fontFamily,
+                                    keyboardType = KeyboardType.Number,
+                                    trailingIcon = {
+                                        Text(
+                                            text = "Rp",
+                                            color = RayoTaupe,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = fontFamily,
+                                            modifier = Modifier.padding(end = 14.dp)
+                                        )
+                                    }
+                                )
+
+                                SplitField(
+                                    label = "Jumlah Orang",
+                                    value = peopleCountText,
+                                    onValueChange = { peopleCountText = it.filter { c -> c.isDigit() }.take(2) },
+                                    placeholder = "Masukkan jumlah orang",
+                                    fontFamily = fontFamily,
+                                    keyboardType = KeyboardType.Number,
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Default.Groups,
+                                            contentDescription = null,
+                                            tint = RayoTerracotta,
+                                            modifier = Modifier.padding(end = 14.dp).size(20.dp)
+                                        )
+                                    }
+                                )
+
+                                SplitField(
+                                    label = "Nama Peserta (Opsional)",
+                                    value = participantInput,
+                                    onValueChange = { participantInput = it.take(30) },
+                                    placeholder = "Masukkan nama lalu tekan +",
+                                    fontFamily = fontFamily,
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = { addEqualParticipant() },
+                                            modifier = Modifier.padding(end = 4.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Add,
+                                                contentDescription = "Tambah peserta",
+                                                tint = RayoTerracotta
+                                            )
+                                        }
+                                    }
+                                )
+
+                                if (equalParticipants.isNotEmpty()) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        equalParticipants.forEachIndexed { i, pName ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(Color.White)
+                                                    .clickable { equalParticipants.removeAt(i) }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "$pName ×",
+                                                    color = RayoEspresso,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFamily = fontFamily
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                errorMsg?.let { msg ->
+                                    Text(
+                                        text = msg,
+                                        color = RayoTerracotta,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = fontFamily
                                     )
                                 }
-                                val totalVal = manTotalRaw.toLongOrNull()
-                                    ?.takeIf { it > 0L }
-                                    ?: createdPayers.sumOf { it.amount }
 
-                                val newId = UUID.randomUUID().toString()
-                                val newFolder = BillFolder(
-                                    id = newId,
-                                    title = folderTitle,
-                                    modeLabel = "Manual",
-                                    total = totalVal,
-                                    payers = createdPayers
-                                )
-
-                                expandedFolders[newId] = true
-                                saveBill(bill.copy(folders = listOf(newFolder) + bill.folders))
-
-                                manItemName = ""
-                                manTotalRaw = ""
-                                manPeopleCountRaw = ""
-                                manNames.clear()
-                                manAmountsRaw.clear()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Orange,
-                                contentColor = NavyDeep
-                            )
-                        ) {
-                            Text("Simpan ke Folder", color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Button(
+                                    onClick = { saveEqualFolder() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp),
+                                    shape = RoundedCornerShape(50),
+                                    elevation = ButtonDefaults.buttonElevation(
+                                        defaultElevation = 0.dp,
+                                        pressedElevation = 0.dp,
+                                        focusedElevation = 0.dp,
+                                        hoveredElevation = 0.dp
+                                    ),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = RayoTerracotta,
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Simpan ke Folder",
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = fontFamily
+                                    )
+                                }
+                            }
                         }
                     }
-                }
 
-                if (orderedFolders.isNotEmpty()) {
-                    item {
-                        Text(
-                            "Folder Tersimpan",
-                            color = NavyDeep,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    items(orderedFolders, key = { "man_f_${it.id}" }) { folder ->
-                        val isExpanded = expandedFolders[folder.id] ?: false
-                        BillFolderCard(
-                            folder = folder,
-                            expanded = isExpanded,
-                            onToggleExpand = { expandedFolders[folder.id] = !isExpanded },
-                            onTogglePayerPaid = { idx -> togglePaidInFolder(folder.id, idx) },
-                            onDeleteFolder = { deleteFolder(folder.id) }
-                        )
+                    SplitSubScreen.MANUAL -> {
+                        item {
+                            SplitBanner(
+                                title = "Manual",
+                                subtitle = "Rincian item, jumlah orang, dan nominal tiap orang",
+                                fontFamily = fontFamily,
+                                showBack = true,
+                                onBack = {
+                                    resetForm()
+                                    screen = SplitSubScreen.HUB
+                                }
+                            )
+                        }
+
+                        item {
+                            val formShape = RoundedCornerShape(28.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(formShape)
+                                    .background(RayoCardIvory)
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    text = "Rincian",
+                                    color = RayoEspresso,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+
+                                SplitField(
+                                    label = "Nama Item",
+                                    value = itemTitle,
+                                    onValueChange = { itemTitle = it.take(50) },
+                                    placeholder = "Misal: Nongki & Kuliner",
+                                    fontFamily = fontFamily
+                                )
+
+                                SplitField(
+                                    label = "Total Harga",
+                                    value = totalPriceText,
+                                    onValueChange = { totalPriceText = formatThousands(it) },
+                                    placeholder = "0",
+                                    fontFamily = fontFamily,
+                                    keyboardType = KeyboardType.Number,
+                                    trailingIcon = {
+                                        Text(
+                                            text = "Rp",
+                                            color = RayoTaupe,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = fontFamily,
+                                            modifier = Modifier.padding(end = 14.dp)
+                                        )
+                                    }
+                                )
+
+                                SplitField(
+                                    label = "Jumlah Orang",
+                                    value = manualPeopleCountText,
+                                    onValueChange = { syncManualSlots(it) },
+                                    placeholder = "Masukkan jumlah orang",
+                                    fontFamily = fontFamily,
+                                    keyboardType = KeyboardType.Number,
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Default.Groups,
+                                            contentDescription = null,
+                                            tint = RayoTerracotta,
+                                            modifier = Modifier.padding(end = 14.dp).size(20.dp)
+                                        )
+                                    }
+                                )
+
+                                if (manualInputs.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        manualInputs.forEachIndexed { idx, entry ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .background(RayoBaseCream)
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Orang ${idx + 1}",
+                                                    color = RayoEspresso,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontFamily = fontFamily
+                                                )
+                                                SplitField(
+                                                    label = "Nama",
+                                                    value = entry.name,
+                                                    onValueChange = { updatedName ->
+                                                        manualInputs[idx] = entry.copy(name = updatedName.take(30))
+                                                    },
+                                                    placeholder = "Nama orang ${idx + 1}",
+                                                    fontFamily = fontFamily
+                                                )
+                                                SplitField(
+                                                    label = "Nominal",
+                                                    value = entry.amountText,
+                                                    onValueChange = { updatedAmount ->
+                                                        manualInputs[idx] = entry.copy(
+                                                            amountText = formatThousands(updatedAmount)
+                                                        )
+                                                    },
+                                                    placeholder = "0",
+                                                    fontFamily = fontFamily,
+                                                    keyboardType = KeyboardType.Number,
+                                                    trailingIcon = {
+                                                        Text(
+                                                            text = "Rp",
+                                                            color = RayoTaupe,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            fontFamily = fontFamily,
+                                                            modifier = Modifier.padding(end = 14.dp)
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                errorMsg?.let { msg ->
+                                    Text(
+                                        text = msg,
+                                        color = RayoTerracotta,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = fontFamily
+                                    )
+                                }
+
+                                Button(
+                                    onClick = { saveManualFolder() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp),
+                                    shape = RoundedCornerShape(50),
+                                    elevation = ButtonDefaults.buttonElevation(
+                                        defaultElevation = 0.dp,
+                                        pressedElevation = 0.dp,
+                                        focusedElevation = 0.dp,
+                                        hoveredElevation = 0.dp
+                                    ),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = RayoTerracotta,
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Simpan ke Folder",
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = fontFamily
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            MiniAboveNavbarNotice(message = toastMessage, fontFamily = fontFamily)
         }
     }
 }
