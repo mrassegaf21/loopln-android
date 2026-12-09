@@ -129,7 +129,7 @@ fun Avatar(name: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
         Text(
             text = name.trim().take(1).uppercase(),
             color = NavyDeep,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Medium
         )
     }
 }

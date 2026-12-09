@@ -1,9 +1,15 @@
 package com.loopln.app.data
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
+
+typealias Payer = BillPayer
 
 data class BillItem(
     val title: String,
@@ -29,12 +35,14 @@ data class BillFolder(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val modeLabel: String,
-    val total: Long,
+    val total: Long = 0L,
+    val totalAmount: Long = total,
     val payers: List<BillPayer> = emptyList()
 )
 
 data class BillState(
     val total: Long = 0L,
+    val totalAmount: Long = total,
     val note: String = "",
     val payers: List<BillPayer> = emptyList(),
     val manual: Boolean = false,
@@ -42,6 +50,26 @@ data class BillState(
     val history: List<PaidRecord> = emptyList(),
     val folders: List<BillFolder> = emptyList()
 )
+
+object LocalPhotoStore {
+    private val _photos = MutableStateFlow<List<File>>(emptyList())
+    val photos: StateFlow<List<File>> = _photos.asStateFlow()
+
+    fun refresh(context: Context) {
+        val dir = File(context.filesDir, "loopln_photos")
+        if (dir.exists() && dir.isDirectory) {
+            val list = dir.listFiles { f -> f.isFile && f.extension.equals("jpg", true) }
+                ?.sortedByDescending { it.lastModified() } ?: emptyList()
+            _photos.value = list
+        } else {
+            _photos.value = emptyList()
+        }
+    }
+
+    fun addPhoto(context: Context, file: File) {
+        refresh(context)
+    }
+}
 
 class SplitBillStore(context: Context) {
     private val prefs = context.getSharedPreferences("loopln_split", Context.MODE_PRIVATE)
@@ -55,8 +83,11 @@ class SplitBillStore(context: Context) {
             val arrHistory = o.optJSONArray("history") ?: JSONArray()
             val arrFolders = o.optJSONArray("folders") ?: JSONArray()
 
+            val mainTotal = o.optLong("total", o.optLong("totalAmount"))
+
             BillState(
-                total = o.optLong("total"),
+                total = mainTotal,
+                totalAmount = mainTotal,
                 note = o.optString("note"),
                 manual = o.optBoolean("manual"),
                 payers = (0 until arrPayers.length()).map {
@@ -88,11 +119,13 @@ class SplitBillStore(context: Context) {
                 folders = (0 until arrFolders.length()).map {
                     val f = arrFolders.getJSONObject(it)
                     val arrP = f.optJSONArray("payers") ?: JSONArray()
+                    val folderTotal = f.optLong("total", f.optLong("totalAmount"))
                     BillFolder(
                         id = f.optString("id", UUID.randomUUID().toString()),
                         title = f.getString("title"),
                         modeLabel = f.getString("modeLabel"),
-                        total = f.getLong("total"),
+                        total = folderTotal,
+                        totalAmount = folderTotal,
                         payers = (0 until arrP.length()).map { pi ->
                             val p = arrP.getJSONObject(pi)
                             BillPayer(
@@ -113,6 +146,7 @@ class SplitBillStore(context: Context) {
     fun save(s: BillState) {
         val o = JSONObject()
             .put("total", s.total)
+            .put("totalAmount", s.total)
             .put("note", s.note)
             .put("manual", s.manual)
             .put("payers", JSONArray().apply {
@@ -155,6 +189,7 @@ class SplitBillStore(context: Context) {
                             .put("title", f.title)
                             .put("modeLabel", f.modeLabel)
                             .put("total", f.total)
+                            .put("totalAmount", f.total)
                             .put("payers", JSONArray().apply {
                                 f.payers.forEach { p ->
                                     put(

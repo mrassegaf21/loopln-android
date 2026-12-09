@@ -1,7 +1,6 @@
 package com.loopln.app.navigation
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -51,7 +51,7 @@ import com.loopln.app.ui.screens.HangoutPlannerScreen
 import com.loopln.app.ui.screens.HomeScreen
 import com.loopln.app.ui.screens.NameScreen
 import com.loopln.app.ui.screens.PhotoCollectionScreen
-import com.loopln.app.ui.screens.PlaceholderScreen
+import com.loopln.app.ui.screens.RecapScreen
 import com.loopln.app.ui.screens.RandomPickerScreen
 import com.loopln.app.ui.screens.SplitBillScreen
 import com.loopln.app.ui.screens.WelcomeScreen
@@ -59,9 +59,11 @@ import com.loopln.app.ui.screens.WishlistScreen
 import com.loopln.app.ui.theme.NavyDeep
 import com.loopln.app.ui.theme.Slate
 
+private val NavIvorySurface = Color(0xFFFCF7EE)
+private val NavEspressoText = Color(0xFF231F1E)
+
 private data class BottomTab(val route: Route, val label: String, val icon: ImageVector)
 
-// Urutan: kiri (Split Bill, Spin Wheel), tengah (Home), kanan (Wishlist, Recap)
 private val tabs = listOf(
     BottomTab(Route.Split, "Split Bill", Icons.Default.Receipt),
     BottomTab(Route.RandomPicker, "Spin Wheel", Icons.Default.Casino),
@@ -84,12 +86,15 @@ fun LooplnApp() {
         if (profile.name.value.isBlank()) Route.Welcome.path else Route.Home.path
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         NavHost(
             navController = navController,
             startDestination = startRoute,
-            // ruang di bawah agar konten tidak tertutup navbar
-            modifier = Modifier.padding(bottom = if (showBar) 96.dp else 0.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
             composable(Route.Welcome.path) {
                 WelcomeScreen(onStart = { navController.navigate(Route.Name.path) })
@@ -103,10 +108,10 @@ fun LooplnApp() {
                 })
             }
             composable(Route.Home.path) { HomeScreen(navController, name) }
-            composable(Route.Split.path) { SplitBillScreen(name) }
+            composable(Route.Split.path) { SplitBillScreen() }
             composable(Route.RandomPicker.path) { RandomPickerScreen(navController) }
             composable(Route.Wishlist.path) { WishlistScreen() }
-            composable(Route.MemoryRecap.path) { PlaceholderScreen("Recap") }
+            composable(Route.MemoryRecap.path) { RecapScreen() }
             composable(Route.Photos.path) {
                 PhotoCollectionScreen(onBack = { navController.popBackStack() })
             }
@@ -144,8 +149,8 @@ private fun FloatingNavBar(
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             .fillMaxWidth()
             .height(72.dp)
-            .shadow(10.dp, shape, clip = false)
-            .background(Color.White, shape),
+            .shadow(8.dp, shape, clip = false)
+            .background(NavIvorySurface, shape),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
@@ -158,34 +163,62 @@ private fun FloatingNavBar(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        navController.navigate(tab.route.path) {
-                            popUpTo(Route.Home.path) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                        if (selected) {
+                            if (tab.route.path != Route.Home.path) {
+                                navController.popBackStack(tab.route.path, inclusive = false)
+                            }
+                            return@clickable
+                        }
+
+                        if (tab.route.path == Route.Home.path) {
+                            navController.navigate(Route.Home.path) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = false
+                                }
+                                launchSingleTop = true
+                            }
+                        } else {
+                            navController.navigate(tab.route.path) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = false
+                                }
+                                launchSingleTop = true
+                                restoreState = false
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
-                    // lingkaran biru menonjol sedikit ke atas, label tetap di dalam bar
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
                             Modifier
                                 .offset(y = (-10).dp)
-                                .size(48.dp)
-                                .shadow(6.dp, CircleShape)
-                                .background(NavyDeep, CircleShape)
-                                .border(3.dp, Color.White, CircleShape),
+                                .size(54.dp)
+                                .background(NavIvorySurface, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                tab.icon, contentDescription = tab.label,
-                                tint = Color.White, modifier = Modifier.size(24.dp)
-                            )
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .shadow(6.dp, CircleShape)
+                                    .background(NavyDeep, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
                         }
                         Text(
-                            tab.label, color = NavyDeep, fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            tab.label,
+                            color = NavyDeep,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.offset(y = (-8).dp)
                         )
@@ -193,12 +226,17 @@ private fun FloatingNavBar(
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
-                            tab.icon, contentDescription = tab.label,
-                            tint = Slate, modifier = Modifier.size(24.dp)
+                            tab.icon,
+                            contentDescription = tab.label,
+                            tint = Slate,
+                            modifier = Modifier.size(24.dp)
                         )
                         Text(
-                            tab.label, color = Slate, fontSize = 10.sp,
-                            maxLines = 1, softWrap = false,
+                            tab.label,
+                            color = NavEspressoText.copy(alpha = 0.72f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(top = 2.dp)
                         )
                     }
