@@ -1,6 +1,9 @@
 package com.loopln.app.data
 
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -33,6 +36,25 @@ data class WishItem(
     val note: String = "",
     val done: Boolean = false
 )
+
+data class DiaryPhoto(
+    val id: String = "",
+    val groupId: String = "grup1",
+    val authorUid: String = "",
+    val authorName: String = "",
+    val imageUrl: String = "",
+    val storagePath: String = "",
+    val caption: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val dateKey: String = ""
+) {
+    fun localDate(): LocalDate = runCatching {
+        if (dateKey.isNotBlank()) LocalDate.parse(dateKey)
+        else Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    }.getOrElse {
+        Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    }
+}
 
 // SEMENTARA: ganti dari Firebase
 val sampleMembers = listOf("Farhan", "Rina", "Dimas", "Salsa")
