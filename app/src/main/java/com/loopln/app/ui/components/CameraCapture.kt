@@ -41,9 +41,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.LifecycleOwner
+import com.loopln.app.data.DiaryRepository
 import com.loopln.app.data.LocalPhotoStore
+import com.loopln.app.data.ProfileStore
 import com.loopln.app.ui.theme.Surface
 import com.loopln.app.ui.theme.TextSecondary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.min
@@ -95,6 +102,7 @@ private fun processSquareUprightPhoto(file: File, mirrorFront: Boolean) {
 }
 
 class CameraController(private val context: Context) {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val imageCapture: ImageCapture = ImageCapture.Builder().build()
     var useFront by mutableStateOf(true)
     var flashKey by mutableIntStateOf(0)
@@ -118,11 +126,22 @@ class CameraController(private val context: Context) {
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    try {
-                        processSquareUprightPhoto(file, mirrorFront = frontCamera)
-                        LocalPhotoStore.addPhoto(context, file)
-                    } catch (_: Exception) {
-                        if (file.exists()) file.delete()
+                    ioScope.launch {
+                        val processed = runCatching {
+                            processSquareUprightPhoto(file, mirrorFront = frontCamera)
+                        }.isSuccess
+
+                        if (!processed) {
+                            if (file.exists()) file.delete()
+                            return@launch
+                        }
+
+                        withContext(Dispatchers.Main) {
+                            LocalPhotoStore.addPhoto(context, file)
+                        }
+
+                        val authorName = ProfileStore(context.applicationContext).name.value
+                        DiaryRepository.uploadPhoto(file = file, authorName = authorName)
                     }
                 }
 

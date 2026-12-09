@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.loopln.app.data.FirebaseClient
 import com.loopln.app.data.ProfileStore
 import com.loopln.app.ui.screens.HangoutPlannerScreen
 import com.loopln.app.ui.screens.HomeScreen
@@ -86,6 +88,10 @@ fun LooplnApp() {
         if (profile.name.value.isBlank()) Route.Welcome.path else Route.Home.path
     }
 
+    LaunchedEffect(Unit) {
+        FirebaseClient.ensureAnonymousAuth()
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -112,6 +118,7 @@ fun LooplnApp() {
             composable(Route.RandomPicker.path) { RandomPickerScreen(navController) }
             composable(Route.Wishlist.path) { WishlistScreen() }
             composable(Route.MemoryRecap.path) { RecapScreen() }
+            composable(Route.Diary.path) { RecapScreen() }
             composable(Route.Photos.path) {
                 PhotoCollectionScreen(onBack = { navController.popBackStack() })
             }
