@@ -1,6 +1,17 @@
 package com.loopln.app.ui.screens
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,47 +22,70 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -59,22 +93,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.loopln.app.data.ActivityRepository
 import com.loopln.app.data.DiaryPhoto
-import com.loopln.app.data.SplitBillStore
+import com.loopln.app.data.DiaryRepository
+import com.loopln.app.data.ProfileStore
+import com.loopln.app.data.RecapVideoExporter
 import com.loopln.app.data.UploadStatus
 import com.loopln.app.ui.theme.LooplnTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -88,17 +126,20 @@ private val RayoCardBorder = Color(0xFFE4D8C4)
 private val RayoTerracotta = Color(0xFFC84635)
 private val RayoMustard = Color(0xFFF5B73E)
 private val RayoBlushPink = Color(0xFFF7B7C4)
-private val RayoSkyBlue = Color(0xFFB4CFE0)
 private val RayoEspresso = Color(0xFF231F1E)
 private val RayoTaupe = Color(0xFF6E615A)
 
-private enum class ArchiveViewMode {
+enum class ArchiveViewMode {
     CALENDAR,
     GRID
 }
 
-private fun formatRupiah(value: Long): String =
-    "Rp " + value.toString().reversed().chunked(3).joinToString(".").reversed()
+enum class RecapVideoPeriod {
+    MONTH,
+    YEAR
+}
+
+private const val MIN_VIDEO_PHOTOS = 5
 
 private val IndonesianLocale: Locale = Locale.forLanguageTag("id-ID")
 
@@ -108,6 +149,19 @@ private fun formatMonthTitle(yearMonth: YearMonth): String {
     return raw.replaceFirstChar {
         if (it.isLowerCase()) it.titlecase(IndonesianLocale) else it.toString()
     }
+}
+
+private fun formatShortMonth(date: LocalDate): String {
+    val formatter = DateTimeFormatter.ofPattern("MMM", IndonesianLocale)
+    val raw = date.format(formatter)
+    return raw.replaceFirstChar {
+        if (it.isLowerCase()) it.titlecase(IndonesianLocale) else it.toString()
+    }
+}
+
+private fun formatSlideDate(date: LocalDate): String {
+    val formatter = DateTimeFormatter.ofPattern("d MMM yyyy", IndonesianLocale)
+    return date.format(formatter)
 }
 
 private fun formatDayTime(millis: Long): String {
@@ -142,7 +196,9 @@ private fun Modifier.raisedCardSurface(
 @Composable
 private fun RecapBanner(
     title: String = "Recap",
-    subtitle: String = "Kumpulan kenangan bareng teman"
+    subtitle: String = "Kumpulan kenangan bareng teman",
+    viewMode: ArchiveViewMode,
+    onChangeMode: (ArchiveViewMode) -> Unit
 ) {
     val bannerShape = RoundedCornerShape(28.dp)
     Box(
@@ -169,305 +225,25 @@ private fun RecapBanner(
                 .size(72.dp)
                 .background(RayoBlushPink.copy(alpha = 0.55f), CircleShape)
         )
-        Column(
-            Modifier.padding(start = 24.dp, end = 64.dp, top = 28.dp, bottom = 28.dp)
-        ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                color = Color.White,
-                fontSize = 14.sp
-            )
-        }
-    }
-}
-
-@Composable
-fun RecapScreen(diaryViewModel: DiaryViewModel = viewModel()) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val diaryState by diaryViewModel.uiState.collectAsState()
-    val hangouts by ActivityRepository.items.collectAsState()
-
-    val billStore = remember { SplitBillStore(context.applicationContext) }
-    var billState by remember { mutableStateOf(billStore.load()) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                billState = billStore.load()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(Unit) {
-        billState = billStore.load()
-    }
-
-    val totalBillAmount = remember(billState) {
-        val folderTotal = billState.folders.sumOf { it.total }
-        if (folderTotal > 0L) folderTotal else billState.total
-    }
-
-    RecapContent(
-        hangoutCount = hangouts.size,
-        totalBill = formatRupiah(totalBillAmount),
-        diaryState = diaryState,
-        onRetry = diaryViewModel::retry,
-        onDeletePhoto = diaryViewModel::deletePhoto
-    )
-}
-
-@Composable
-fun RecapContent(
-    hangoutCount: Int,
-    totalBill: String,
-    diaryState: DiaryUiState,
-    onRetry: () -> Unit = {},
-    onDeletePhoto: (DiaryPhoto) -> Unit = {}
-) {
-    var viewMode by remember { mutableStateOf(ArchiveViewMode.CALENDAR) }
-    var selectedPhotos by remember { mutableStateOf<List<DiaryPhoto>?>(null) }
-    var initialPageIndex by remember { mutableStateOf(0) }
-
-    BackHandler(enabled = selectedPhotos != null) {
-        selectedPhotos = null
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RayoBaseCream)
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 132.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item { RecapBanner() }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(RayoBlushPink.copy(alpha = 0.65f))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = hangoutCount.toString(),
-                            color = RayoEspresso,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Rencana",
-                            color = RayoEspresso.copy(alpha = 0.78f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(RayoSkyBlue.copy(alpha = 0.55f))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = diaryState.photos.size.toString(),
-                            color = RayoEspresso,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Kenangan",
-                            color = RayoEspresso.copy(alpha = 0.78f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(RayoCardIvory)
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Total Patungan",
-                        color = RayoTaupe,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = totalBill,
-                        color = RayoEspresso,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            item {
-                DiaryArchiveHeader(
-                    viewMode = viewMode,
-                    onChangeMode = { viewMode = it },
-                    uploadStatus = diaryState.uploadStatus
-                )
-            }
-
-            if (diaryState.errorMessage != null) {
-                item {
-                    DiaryErrorCard(
-                        message = diaryState.errorMessage,
-                        onRetry = onRetry
-                    )
-                }
-            }
-
-            if (diaryState.isLoading) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(RayoCardIvory)
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = RayoTerracotta)
-                    }
-                }
-            } else if (viewMode == ArchiveViewMode.CALENDAR) {
-                items(
-                    items = diaryState.months,
-                    key = { it.toString() }
-                ) { yearMonth ->
-                    DiaryMonthCalendarCard(
-                        yearMonth = yearMonth,
-                        photosByDate = diaryState.photosByDate,
-                        onDateClick = { dayPhotos ->
-                            initialPageIndex = 0
-                            selectedPhotos = dayPhotos
-                        }
-                    )
-                }
-
-                if (diaryState.photos.isEmpty() && diaryState.errorMessage == null) {
-                    item { EmptyDiaryHintCard() }
-                }
-            } else {
-                if (diaryState.photos.isEmpty()) {
-                    item { EmptyDiaryHintCard() }
-                } else {
-                    val rows = diaryState.photos.chunked(3)
-                    items(rows) { rowPhotos ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowPhotos.forEach { photo ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(RayoCardIvory)
-                                        .clickable {
-                                            val index = diaryState.photos.indexOf(photo).coerceAtLeast(0)
-                                            initialPageIndex = index
-                                            selectedPhotos = diaryState.photos
-                                        }
-                                ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(photo.imageUrl)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = "Foto diary",
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                }
-                            }
-                            repeat(3 - rowPhotos.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        selectedPhotos?.let { activeList ->
-            DiaryStoryViewerOverlay(
-                photos = activeList,
-                initialIndex = initialPageIndex,
-                currentUid = diaryState.currentUid,
-                onClose = { selectedPhotos = null },
-                onDelete = { photo ->
-                    onDeletePhoto(photo)
-                    val remaining = activeList.filterNot { it.id == photo.id }
-                    if (remaining.isEmpty()) {
-                        selectedPhotos = null
-                    } else {
-                        initialPageIndex = initialPageIndex.coerceAtMost(remaining.lastIndex)
-                        selectedPhotos = remaining
-                    }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun DiaryArchiveHeader(
-    viewMode: ArchiveViewMode,
-    onChangeMode: (ArchiveViewMode) -> Unit,
-    uploadStatus: UploadStatus
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 24.dp, end = 18.dp, top = 24.dp, bottom = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Diary Archive",
-                    color = RayoEspresso,
-                    fontSize = 20.sp,
+                    text = title,
+                    color = Color.White,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Medium
                 )
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Jejak foto harian bareng teman",
-                    color = RayoEspresso.copy(alpha = 0.72f),
-                    fontSize = 13.sp
+                    text = subtitle,
+                    color = Color.White,
+                    fontSize = 14.sp
                 )
             }
 
@@ -493,45 +269,267 @@ private fun DiaryArchiveHeader(
                 )
             }
         }
+    }
+}
 
-        if (uploadStatus is UploadStatus.Uploading) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(RayoMustard.copy(alpha = 0.2f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = RayoTerracotta
-                )
-                Text(
-                    text = "Mengunggah foto terbaru ke Diary Archive...",
-                    color = RayoEspresso,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+@Composable
+fun RecapScreen(
+    diaryViewModel: DiaryViewModel = viewModel(),
+    onFullScreenOverlayChange: (Boolean) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val diaryState by diaryViewModel.uiState.collectAsState()
+
+    LaunchedEffect(Unit) {
+        val authorName = ProfileStore(context.applicationContext).name.value
+        DiaryRepository.syncPendingLocalPhotos(
+            context = context.applicationContext,
+            authorName = authorName
+        )
+    }
+
+    RecapContent(
+        diaryState = diaryState,
+        onRetry = diaryViewModel::retry,
+        onDeletePhoto = diaryViewModel::deletePhoto,
+        onFullScreenOverlayChange = onFullScreenOverlayChange
+    )
+}
+
+@Composable
+fun RecapContent(
+    diaryState: DiaryUiState,
+    initialViewMode: ArchiveViewMode = ArchiveViewMode.CALENDAR,
+    onRetry: () -> Unit = {},
+    onDeletePhoto: (DiaryPhoto) -> Unit = {},
+    onFullScreenOverlayChange: (Boolean) -> Unit = {}
+) {
+    var viewMode by remember { mutableStateOf(initialViewMode) }
+    var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
+    var videoPeriod by remember { mutableStateOf(RecapVideoPeriod.MONTH) }
+    var showMonthYearPicker by remember { mutableStateOf(false) }
+    var showVideoModal by remember { mutableStateOf(false) }
+    var selectedPhotos by remember { mutableStateOf<List<DiaryPhoto>?>(null) }
+    var initialPageIndex by remember { mutableIntStateOf(0) }
+
+    val hasFullScreenOverlay = selectedPhotos != null || showVideoModal
+    LaunchedEffect(hasFullScreenOverlay) {
+        onFullScreenOverlayChange(hasFullScreenOverlay)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onFullScreenOverlayChange(false) }
+    }
+
+    val monthsWithPhotos = remember(diaryState.photos) {
+        diaryState.photos.map { YearMonth.from(it.localDate()) }.toSet()
+    }
+
+    val periodPhotos = remember(diaryState.photos, selectedMonth, videoPeriod) {
+        when (videoPeriod) {
+            RecapVideoPeriod.MONTH -> diaryState.photos.filter {
+                YearMonth.from(it.localDate()) == selectedMonth
+            }
+            RecapVideoPeriod.YEAR -> diaryState.photos.filter {
+                it.localDate().year == selectedMonth.year
+            }
+        }
+    }
+
+    val periodTitle = remember(selectedMonth, videoPeriod) {
+        when (videoPeriod) {
+            RecapVideoPeriod.MONTH -> formatMonthTitle(selectedMonth)
+            RecapVideoPeriod.YEAR -> "Tahun ${selectedMonth.year}"
+        }
+    }
+
+    BackHandler(enabled = selectedPhotos != null || showVideoModal) {
+        when {
+            selectedPhotos != null -> selectedPhotos = null
+            showVideoModal -> showVideoModal = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RayoBaseCream)
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 132.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                RecapBanner(
+                    viewMode = viewMode,
+                    onChangeMode = { viewMode = it }
                 )
             }
-        } else if (uploadStatus is UploadStatus.Error) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(RayoBlushPink.copy(alpha = 0.4f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+
+            if (diaryState.uploadStatus is UploadStatus.Uploading ||
+                diaryState.uploadStatus is UploadStatus.Error
             ) {
-                Text(
-                    text = "Gagal upload foto ke Firebase: ${uploadStatus.message}",
-                    color = RayoEspresso,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                item {
+                    UploadStatusBanner(uploadStatus = diaryState.uploadStatus)
+                }
             }
+
+            if (diaryState.errorMessage != null) {
+                item {
+                    DiaryErrorCard(
+                        message = diaryState.errorMessage,
+                        onRetry = onRetry
+                    )
+                }
+            }
+
+            if (diaryState.isLoading) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(RayoCardIvory)
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = RayoTerracotta)
+                    }
+                }
+            } else if (viewMode == ArchiveViewMode.CALENDAR) {
+                item {
+                    DiaryMonthCalendarCard(
+                        yearMonth = selectedMonth,
+                        photosByDate = diaryState.photosByDate,
+                        onPreviousMonth = { selectedMonth = selectedMonth.minusMonths(1) },
+                        onNextMonth = { selectedMonth = selectedMonth.plusMonths(1) },
+                        onMonthYearClick = { showMonthYearPicker = true },
+                        onDateClick = { dayPhotos ->
+                            initialPageIndex = 0
+                            selectedPhotos = dayPhotos
+                        }
+                    )
+                }
+
+                item {
+                    VideoRecapCard(
+                        selectedMonth = selectedMonth,
+                        selectedPeriod = videoPeriod,
+                        periodTitle = periodTitle,
+                        periodPhotos = periodPhotos,
+                        onSelectPeriod = { videoPeriod = it },
+                        onCreateVideo = {
+                            if (periodPhotos.size >= MIN_VIDEO_PHOTOS) {
+                                showVideoModal = true
+                            }
+                        }
+                    )
+                }
+
+                if (diaryState.photos.isEmpty() && diaryState.errorMessage == null) {
+                    item { EmptyDiaryHintCard() }
+                }
+            } else {
+                if (diaryState.photos.isEmpty()) {
+                    item { EmptyDiaryHintCard() }
+                } else {
+                    item {
+                        DiaryArchiveGrid(
+                            photos = diaryState.photos,
+                            onPhotoClick = { index ->
+                                initialPageIndex = index
+                                selectedPhotos = diaryState.photos
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showMonthYearPicker) {
+            MonthYearPickerDialog(
+                currentMonth = selectedMonth,
+                monthsWithPhotos = monthsWithPhotos,
+                onSelectMonth = { picked ->
+                    selectedMonth = picked
+                    showMonthYearPicker = false
+                },
+                onDismiss = { showMonthYearPicker = false }
+            )
+        }
+
+        if (showVideoModal && periodPhotos.size >= MIN_VIDEO_PHOTOS) {
+            RecapVideoModal(
+                photos = periodPhotos,
+                periodTitle = periodTitle,
+                onClose = { showVideoModal = false }
+            )
+        }
+
+        selectedPhotos?.let { activeList ->
+            DiaryStoryViewerOverlay(
+                photos = activeList,
+                initialIndex = initialPageIndex,
+                currentUid = diaryState.currentUid,
+                onClose = { selectedPhotos = null },
+                onDelete = { photo ->
+                    onDeletePhoto(photo)
+                    val remaining = activeList.filterNot { it.id == photo.id }
+                    if (remaining.isEmpty()) {
+                        selectedPhotos = null
+                    } else {
+                        initialPageIndex = initialPageIndex.coerceAtMost(remaining.lastIndex)
+                        selectedPhotos = remaining
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun UploadStatusBanner(uploadStatus: UploadStatus) {
+    if (uploadStatus is UploadStatus.Uploading) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(RayoMustard.copy(alpha = 0.2f))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = RayoTerracotta
+            )
+            Text(
+                text = uploadStatus.message,
+                color = RayoEspresso,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    } else if (uploadStatus is UploadStatus.Error) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(RayoBlushPink.copy(alpha = 0.4f))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Gagal upload foto: ${uploadStatus.message}",
+                color = RayoEspresso,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -539,13 +537,13 @@ private fun DiaryArchiveHeader(
 @Composable
 private fun ModeSwitchIcon(
     selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .background(if (selected) RayoTerracotta else Color.Transparent)
             .clickable(role = Role.Tab) { onClick() },
@@ -564,6 +562,9 @@ private fun ModeSwitchIcon(
 private fun DiaryMonthCalendarCard(
     yearMonth: YearMonth,
     photosByDate: Map<LocalDate, List<DiaryPhoto>>,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onMonthYearClick: () -> Unit,
     onDateClick: (List<DiaryPhoto>) -> Unit
 ) {
     val weekHeaders = remember { listOf("Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab") }
@@ -596,14 +597,67 @@ private fun DiaryMonthCalendarCard(
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = formatMonthTitle(yearMonth),
-            color = RayoEspresso,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(RayoBaseCream)
+                    .border(1.dp, RayoCardBorder, CircleShape)
+                    .clickable(role = Role.Button) { onPreviousMonth() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Bulan sebelumnya",
+                    tint = RayoTerracotta,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button) { onMonthYearClick() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = formatMonthTitle(yearMonth),
+                    color = RayoEspresso,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Pilih bulan dan tahun",
+                    tint = RayoTerracotta,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(RayoBaseCream)
+                    .border(1.dp, RayoCardBorder, CircleShape)
+                    .clickable(role = Role.Button) { onNextMonth() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Bulan berikutnya",
+                    tint = RayoTerracotta,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
 
         Row(modifier = Modifier.fillMaxWidth()) {
             weekHeaders.forEach { dayLabel ->
@@ -717,17 +771,6 @@ private fun DiaryCalendarDayCell(
                     maxLines = 1
                 )
             }
-
-            if (photos.size > 1) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(RayoMustard)
-                        .border(1.5.dp, RayoCardIvory, CircleShape)
-                )
-            }
         } else {
             Box(
                 modifier = Modifier
@@ -744,7 +787,7 @@ private fun DiaryCalendarDayCell(
             ) {
                 Text(
                     text = dayNumber.toString(),
-                    color = if (isToday) RayoTerracotta else RayoEspresso.copy(alpha = 0.72f),
+                    color = if (isToday) RayoTerracotta else RayoEspresso,
                     fontSize = 14.sp,
                     fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1
@@ -781,7 +824,7 @@ private fun EmptyDiaryHintCard() {
             )
         }
         Text(
-            text = "Belum ada foto di Diary Archive",
+            text = "Belum ada foto di Recap",
             color = RayoEspresso,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
@@ -812,7 +855,7 @@ private fun DiaryErrorCard(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Koneksi Diary belum siap",
+                text = "Koneksi Recap belum siap",
                 color = RayoEspresso,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
@@ -975,12 +1018,12 @@ private fun DiaryStoryViewerOverlay(
                             .data(photo.imageUrl)
                             .crossfade(true)
                             .build(),
-                        contentDescription = "Foto diary",
+                        contentDescription = "Foto recap",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .fillMaxHeight(0.88f)
+                            .aspectRatio(1f)
                             .clip(RoundedCornerShape(24.dp)),
-                        contentScale = ContentScale.Fit
+                        contentScale = ContentScale.Crop
                     )
                 }
             }
@@ -998,7 +1041,1171 @@ private fun DiaryStoryViewerOverlay(
     }
 }
 
-@Preview(name = "Recap Diary Calendar Archive", showSystemUi = true)
+@Composable
+private fun MonthYearPickerDialog(
+    currentMonth: YearMonth,
+    monthsWithPhotos: Set<YearMonth>,
+    onSelectMonth: (YearMonth) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pickerYear by remember(currentMonth) { mutableIntStateOf(currentMonth.year) }
+    val monthNames = remember {
+        listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(RayoCardIvory)
+                .border(1.dp, RayoCardBorder, RoundedCornerShape(28.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(RayoBaseCream)
+                        .border(1.dp, RayoCardBorder, CircleShape)
+                        .clickable(role = Role.Button) { pickerYear-- },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Tahun sebelumnya",
+                        tint = RayoTerracotta,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Text(
+                    text = pickerYear.toString(),
+                    color = RayoEspresso,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(RayoBaseCream)
+                        .border(1.dp, RayoCardBorder, CircleShape)
+                        .clickable(role = Role.Button) { pickerYear++ },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Tahun berikutnya",
+                        tint = RayoTerracotta,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                monthNames.chunked(3).forEachIndexed { rowIndex, rowLabels ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowLabels.forEachIndexed { colIndex, label ->
+                            val monthNumber = rowIndex * 3 + colIndex + 1
+                            val target = YearMonth.of(pickerYear, monthNumber)
+                            val isSelected = target == currentMonth
+                            val hasPhotos = target in monthsWithPhotos
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isSelected) RayoTerracotta else RayoBaseCream)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isSelected) RayoTerracotta else RayoCardBorder,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable(role = Role.Button) { onSelectMonth(target) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) Color.White else RayoEspresso,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                                if (hasPhotos) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSelected) Color.White else RayoMustard)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { onSelectMonth(YearMonth.now()) }) {
+                    Text(
+                        text = "Bulan Ini",
+                        color = RayoTerracotta,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = "Batal",
+                        color = RayoTaupe,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiaryArchiveGrid(
+    photos: List<DiaryPhoto>,
+    onPhotoClick: (Int) -> Unit
+) {
+    val indexedPhotos = remember(photos) {
+        photos.mapIndexed { index, photo ->
+            val date = photo.localDate()
+            val showBadge = index == 0 || date != photos[index - 1].localDate()
+            Triple(index, photo, showBadge)
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        indexedPhotos.chunked(3).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowItems.forEach { (index, photo, showBadge) ->
+                    val date = photo.localDate()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(RayoCardIvory)
+                            .border(1.dp, RayoCardBorder, RoundedCornerShape(14.dp))
+                            .clickable(role = Role.Image) { onPhotoClick(index) }
+                    ) {
+                        if (photo.imageUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(photo.imageUrl)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = "Foto recap ${date.dayOfMonth} ${formatShortMonth(date)}",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        if (index % 2 == 0) RayoTerracotta.copy(alpha = 0.72f)
+                                        else RayoMustard.copy(alpha = 0.65f)
+                                    )
+                            )
+                        }
+
+                        if (showBadge) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xCC1E1A18))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = date.dayOfMonth.toString(),
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = formatShortMonth(date),
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+                repeat(3 - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoRecapCard(
+    selectedMonth: YearMonth,
+    selectedPeriod: RecapVideoPeriod,
+    periodTitle: String,
+    periodPhotos: List<DiaryPhoto>,
+    onSelectPeriod: (RecapVideoPeriod) -> Unit,
+    onCreateVideo: () -> Unit
+) {
+    val isReady = periodPhotos.size >= MIN_VIDEO_PHOTOS
+    val monthChipLabel = "Bulan (${formatShortMonth(selectedMonth.atDay(1))} ${selectedMonth.year})"
+    val yearChipLabel = "1 Tahun (${selectedMonth.year})"
+    val progress = (periodPhotos.size.toFloat() / MIN_VIDEO_PHOTOS.toFloat()).coerceIn(0f, 1f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(28.dp),
+                clip = false,
+                ambientColor = RayoEspresso.copy(alpha = 0.08f),
+                spotColor = RayoEspresso.copy(alpha = 0.14f)
+            )
+            .clip(RoundedCornerShape(28.dp))
+            .background(RayoCardIvory)
+            .border(1.dp, RayoCardBorder, RoundedCornerShape(28.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(RayoTerracotta.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Movie,
+                    contentDescription = null,
+                    tint = RayoTerracotta,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Video Recap Slideshow",
+                    color = RayoEspresso,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Ubah momen jadi video MP4 siap simpan & share",
+                    color = RayoTaupe,
+                    fontSize = 12.sp
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (isReady) RayoMustard.copy(alpha = 0.25f) else RayoBaseCream
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isReady) RayoMustard else RayoCardBorder,
+                        shape = RoundedCornerShape(50)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "${periodPhotos.size} foto",
+                    color = RayoEspresso,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(RayoBaseCream)
+                .border(1.dp, RayoCardBorder, RoundedCornerShape(50))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            PeriodSelectorChip(
+                label = monthChipLabel,
+                selected = selectedPeriod == RecapVideoPeriod.MONTH,
+                onClick = { onSelectPeriod(RecapVideoPeriod.MONTH) },
+                modifier = Modifier.weight(1f)
+            )
+            PeriodSelectorChip(
+                label = yearChipLabel,
+                selected = selectedPeriod == RecapVideoPeriod.YEAR,
+                onClick = { onSelectPeriod(RecapVideoPeriod.YEAR) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (periodPhotos.isNotEmpty()) {
+            val previewThumbs = remember(periodPhotos) { periodPhotos.take(5) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
+                    previewThumbs.forEachIndexed { idx, photo ->
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, RayoCardIvory, CircleShape)
+                                .background(
+                                    if (idx % 2 == 0) RayoTerracotta.copy(alpha = 0.72f)
+                                    else RayoMustard.copy(alpha = 0.72f)
+                                )
+                        ) {
+                            if (photo.imageUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(LocalContext.current)
+                                        .data(photo.imageUrl)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = if (isReady) {
+                        "$periodTitle • Siap jadi slideshow"
+                    } else {
+                        "Minimal 5 foto (kurang ${MIN_VIDEO_PHOTOS - periodPhotos.size} lagi)"
+                    },
+                    color = if (isReady) RayoEspresso else RayoTaupe,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            Text(
+                text = "Minimal 5 foto di $periodTitle untuk membuat video recap.",
+                color = RayoTaupe,
+                fontSize = 12.sp
+            )
+        }
+
+        if (!isReady) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = RayoMustard,
+                trackColor = RayoBaseCream
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = 320.dp)
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (isReady) RayoTerracotta else RayoBaseCream)
+                .then(
+                    if (isReady) Modifier
+                    else Modifier.border(1.dp, RayoCardBorder, RoundedCornerShape(50))
+                )
+                .clickable(enabled = isReady, role = Role.Button) { onCreateVideo() }
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isReady) Color.White else RayoTaupe,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = if (isReady) "Buat Video Recap" else "Minimal 5 Foto (${periodPhotos.size}/5)",
+                    color = if (isReady) Color.White else RayoTaupe,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodSelectorChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) RayoTerracotta else Color.Transparent)
+            .clickable(role = Role.Tab) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else RayoEspresso,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private enum class PendingVideoAction {
+    SAVE,
+    SHARE_INSTAGRAM,
+    SHARE_TIKTOK,
+    SHARE_WHATSAPP,
+    SHARE_OTHER
+}
+
+@Composable
+private fun RecapVideoModal(
+    photos: List<DiaryPhoto>,
+    periodTitle: String,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var currentIndex by remember(photos) { mutableIntStateOf(0) }
+    var isPlaying by remember(photos) { mutableStateOf(true) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableFloatStateOf(0f) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+    var cachedVideoFile by remember(periodTitle, photos) { mutableStateOf<File?>(null) }
+    var pendingSaveAfterPermission by remember { mutableStateOf(false) }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && pendingSaveAfterPermission) {
+            pendingSaveAfterPermission = false
+            scope.launch {
+                val file = cachedVideoFile ?: run {
+                    isExporting = true
+                    exportProgress = 0f
+                    statusMessage = "Menyiapkan video MP4..."
+                    statusIsError = false
+                    val res = RecapVideoExporter.exportSlideshowMp4(
+                        context = context,
+                        photos = photos,
+                        periodTitle = periodTitle,
+                        onProgress = { exportProgress = it }
+                    )
+                    isExporting = false
+                    res.getOrElse { err ->
+                        statusIsError = true
+                        statusMessage = err.message ?: "Gagal membuat video"
+                        return@launch
+                    }.also { cachedVideoFile = it }
+                }
+                val saveRes = RecapVideoExporter.saveVideoToGallery(context, file)
+                saveRes.onSuccess {
+                    statusIsError = false
+                    statusMessage = "Video tersimpan di Galeri (Movies/Loopln)"
+                }.onFailure { err ->
+                    statusIsError = true
+                    statusMessage = err.message ?: "Gagal menyimpan ke Galeri"
+                }
+            }
+        } else {
+            pendingSaveAfterPermission = false
+            statusIsError = true
+            statusMessage = "Izin penyimpanan diperlukan untuk menyimpan video ke Galeri"
+        }
+    }
+
+    LaunchedEffect(isPlaying, currentIndex, photos) {
+        if (isPlaying && photos.size > 1) {
+            delay(1400L)
+            currentIndex = (currentIndex + 1) % photos.size
+        }
+    }
+
+    fun executeAction(action: PendingVideoAction) {
+        if (isExporting) return
+
+        if (action == PendingVideoAction.SAVE &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingSaveAfterPermission = true
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+
+        scope.launch {
+            val file = cachedVideoFile?.takeIf { it.exists() } ?: run {
+                isExporting = true
+                exportProgress = 0f
+                statusMessage = "Membuat video MP4..."
+                statusIsError = false
+                val exported = RecapVideoExporter.exportSlideshowMp4(
+                    context = context,
+                    photos = photos,
+                    periodTitle = periodTitle,
+                    onProgress = { exportProgress = it }
+                )
+                isExporting = false
+                exported.getOrElse { err ->
+                    statusIsError = true
+                    statusMessage = err.message ?: "Gagal mengekspor video"
+                    return@launch
+                }.also { cachedVideoFile = it }
+            }
+
+            when (action) {
+                PendingVideoAction.SAVE -> {
+                    val saved = RecapVideoExporter.saveVideoToGallery(context, file)
+                    saved.onSuccess {
+                        statusIsError = false
+                        statusMessage = "Video tersimpan di Galeri (Movies/Loopln)"
+                    }.onFailure { err ->
+                        statusIsError = true
+                        statusMessage = err.message ?: "Gagal menyimpan ke Galeri"
+                    }
+                }
+                PendingVideoAction.SHARE_INSTAGRAM -> {
+                    statusMessage = null
+                    launchShare(context, file, "com.instagram.android")
+                }
+                PendingVideoAction.SHARE_TIKTOK -> {
+                    statusMessage = null
+                    val tikTokPkg = when {
+                        RecapVideoExporter.isAppInstalled(context, "com.zhiliaoapp.musically") ->
+                            "com.zhiliaoapp.musically"
+                        RecapVideoExporter.isAppInstalled(context, "com.ss.android.ugc.trill") ->
+                            "com.ss.android.ugc.trill"
+                        else -> null
+                    }
+                    launchShare(context, file, tikTokPkg)
+                }
+                PendingVideoAction.SHARE_WHATSAPP -> {
+                    statusMessage = null
+                    launchShare(context, file, "com.whatsapp")
+                }
+                PendingVideoAction.SHARE_OTHER -> {
+                    statusMessage = null
+                    launchShare(context, file, null)
+                }
+            }
+        }
+    }
+
+    val currentPhoto = photos.getOrElse(currentIndex) { photos.first() }
+    val currentDateLabel = remember(currentPhoto) { formatSlideDate(currentPhoto.localDate()) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RayoBaseCream)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Top bar: Centered Date/Period Title + Right Close X button (consistent with other screens)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = periodTitle,
+                    color = RayoEspresso,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 56.dp)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(RayoCardIvory)
+                        .border(1.dp, RayoCardBorder, CircleShape)
+                        .clickable(role = Role.Button) { onClose() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Tutup video recap",
+                        tint = RayoTerracotta,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Center: 1:1 Rounded Slideshow Frame + Arrows + Play/Pause + Date Pill
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = RoundedCornerShape(28.dp),
+                            clip = false,
+                            ambientColor = RayoEspresso.copy(alpha = 0.10f),
+                            spotColor = RayoEspresso.copy(alpha = 0.16f)
+                        )
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(RayoCardIvory)
+                        .border(1.dp, RayoCardBorder, RoundedCornerShape(28.dp))
+                ) {
+                    AnimatedContent(
+                        targetState = currentIndex,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "recap_slide_transition"
+                    ) { targetIdx ->
+                        val slidePhoto = photos.getOrElse(targetIdx) { currentPhoto }
+                        if (slidePhoto.imageUrl.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(RayoCardIvory),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = RayoTerracotta.copy(alpha = 0.45f)
+                                )
+                                AsyncImage(
+                                    model = ImageRequest.Builder(LocalContext.current)
+                                        .data(slidePhoto.imageUrl)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "Slide ${targetIdx + 1}",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        brush = Brush.linearGradient(
+                                            if (targetIdx % 2 == 0) {
+                                                listOf(RayoTerracotta, Color(0xFF8C2F23))
+                                            } else {
+                                                listOf(RayoMustard, RayoTerracotta)
+                                            }
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoCamera,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(64.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Center tap target for Play/Pause
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(96.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { isPlaying = !isPlaying },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!isPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(RayoEspresso.copy(alpha = 0.72f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Putar slideshow",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(38.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Left arrow
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 10.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(RayoEspresso.copy(alpha = 0.56f))
+                            .clickable(role = Role.Button) {
+                                isPlaying = false
+                                currentIndex = if (currentIndex == 0) photos.lastIndex else currentIndex - 1
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Foto sebelumnya",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    // Right arrow
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 10.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(RayoEspresso.copy(alpha = 0.56f))
+                            .clickable(role = Role.Button) {
+                                isPlaying = false
+                                currentIndex = (currentIndex + 1) % photos.size
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Foto berikutnya",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    // Date pill at bottom-left (using app ivory + espresso palette)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(14.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(RayoCardIvory.copy(alpha = 0.94f))
+                            .border(1.dp, RayoCardBorder, RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = currentDateLabel,
+                            color = RayoEspresso,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    // Small play/pause toggle pill at bottom-right
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(RayoCardIvory.copy(alpha = 0.94f))
+                            .border(1.dp, RayoCardBorder, CircleShape)
+                            .clickable(role = Role.Button) { isPlaying = !isPlaying },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Jeda slideshow" else "Putar slideshow",
+                            tint = RayoTerracotta,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                // Segmented progress + slide counter
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    photos.forEachIndexed { idx, _ ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    when {
+                                        idx < currentIndex -> RayoMustard
+                                        idx == currentIndex -> RayoTerracotta
+                                        else -> RayoCardBorder
+                                    }
+                                )
+                        )
+                    }
+                }
+
+                Text(
+                    text = "${currentIndex + 1} / ${photos.size} • Ketuk foto untuk ${if (isPlaying) "jeda" else "putar"}",
+                    color = RayoTaupe,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Bottom Export Progress, Share Shortcuts Row, and Save Button
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (isExporting) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(RayoCardIvory)
+                            .border(1.dp, RayoCardBorder, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Membuat video MP4...",
+                                color = RayoEspresso,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${(exportProgress * 100).toInt()}%",
+                                color = RayoTerracotta,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { exportProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = RayoTerracotta,
+                            trackColor = RayoBaseCream
+                        )
+                    }
+                } else if (statusMessage != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (statusIsError) RayoBlushPink.copy(alpha = 0.45f)
+                                else Color(0xFFD4EDDA)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (statusIsError) RayoTerracotta.copy(alpha = 0.35f)
+                                else Color(0xFF9ED0AA),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!statusIsError) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF155724),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = statusMessage.orEmpty(),
+                            color = if (statusIsError) RayoEspresso else Color(0xFF155724),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                // Social Share Shortcuts (using app color palette text)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    ShareTargetButton(
+                        label = "Instagram",
+                        enabled = !isExporting,
+                        onClick = { executeAction(PendingVideoAction.SHARE_INSTAGRAM) }
+                    ) {
+                        InstagramBadgeIcon()
+                    }
+                    ShareTargetButton(
+                        label = "TikTok",
+                        enabled = !isExporting,
+                        onClick = { executeAction(PendingVideoAction.SHARE_TIKTOK) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(RayoEspresso)
+                                .border(1.5.dp, Color(0xFF25F4EE), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    ShareTargetButton(
+                        label = "WhatsApp",
+                        enabled = !isExporting,
+                        onClick = { executeAction(PendingVideoAction.SHARE_WHATSAPP) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF25D366)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChatBubble,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    ShareTargetButton(
+                        label = "Lainnya",
+                        enabled = !isExporting,
+                        onClick = { executeAction(PendingVideoAction.SHARE_OTHER) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(RayoCardIvory)
+                                .border(1.dp, RayoCardBorder, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = null,
+                                tint = RayoTerracotta,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Save Button (Terracotta CTA)
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (isExporting) RayoTerracotta.copy(alpha = 0.45f) else RayoTerracotta
+                        )
+                        .clickable(enabled = !isExporting, role = Role.Button) {
+                            executeAction(PendingVideoAction.SAVE)
+                        }
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Simpan ke Galeri",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun launchShare(context: Context, videoFile: File, targetPackage: String?) {
+    val intent = RecapVideoExporter.buildShareIntent(
+        context = context,
+        videoFile = videoFile,
+        targetPackage = targetPackage
+    )
+    context.startActivity(intent)
+}
+
+@Composable
+private fun ShareTargetButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    iconContent: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        iconContent()
+        Text(
+            text = label,
+            color = RayoEspresso.copy(alpha = if (enabled) 1f else 0.45f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun InstagramBadgeIcon() {
+    Box(
+        modifier = Modifier
+            .size(50.dp)
+            .clip(CircleShape)
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFF58529),
+                        Color(0xFFDD2A7B),
+                        Color(0xFF8134AF),
+                        Color(0xFF515BD4)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(24.dp)) {
+            val stroke = Stroke(width = 2.4.dp.toPx())
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
+                size = Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                style = stroke
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 4.8.dp.toPx(),
+                style = stroke
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 1.4.dp.toPx(),
+                center = Offset(size.width - 6.dp.toPx(), 6.dp.toPx())
+            )
+        }
+    }
+}
+
+@Preview(name = "Recap Kalender", showSystemUi = true)
 @Composable
 private fun RecapCalendarPreview() {
     val sampleMonth = YearMonth.of(2026, 12)
@@ -1026,13 +2233,17 @@ private fun RecapCalendarPreview() {
             authorName = "Salsa",
             createdAt = sampleMonth.atDay(9).atTime(20, 45).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
             dateKey = sampleMonth.atDay(9).toString()
+        ),
+        DiaryPhoto(
+            id = "5",
+            authorName = "Rina",
+            createdAt = sampleMonth.atDay(10).atTime(10, 15).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            dateKey = sampleMonth.atDay(10).toString()
         )
     )
 
     LooplnTheme {
         RecapContent(
-            hangoutCount = 3,
-            totalBill = "Rp 245.000",
             diaryState = DiaryUiState(
                 photos = samplePhotos,
                 photosByDate = samplePhotos.groupBy { it.localDate() },
@@ -1040,5 +2251,94 @@ private fun RecapCalendarPreview() {
                 isLoading = false
             )
         )
+    }
+}
+
+@Preview(name = "Recap Grid Archive", showSystemUi = true)
+@Composable
+private fun RecapGridPreview() {
+    val sampleMonth = YearMonth.of(2026, 12)
+    val samplePhotos = listOf(
+        DiaryPhoto(id = "1", authorName = "Dimas", dateKey = sampleMonth.atDay(1).toString()),
+        DiaryPhoto(id = "2", authorName = "Rina", dateKey = sampleMonth.atDay(4).toString()),
+        DiaryPhoto(id = "3", authorName = "Farhan", dateKey = sampleMonth.atDay(4).toString()),
+        DiaryPhoto(id = "4", authorName = "Salsa", dateKey = sampleMonth.atDay(7).toString()),
+        DiaryPhoto(id = "5", authorName = "Farhan", dateKey = sampleMonth.atDay(9).toString()),
+        DiaryPhoto(id = "6", authorName = "Dimas", dateKey = sampleMonth.atDay(9).toString()),
+        DiaryPhoto(id = "7", authorName = "Rina", dateKey = sampleMonth.atDay(10).toString())
+    )
+
+    LooplnTheme {
+        RecapContent(
+            diaryState = DiaryUiState(
+                photos = samplePhotos,
+                photosByDate = samplePhotos.groupBy { it.localDate() },
+                months = listOf(sampleMonth),
+                isLoading = false
+            ),
+            initialViewMode = ArchiveViewMode.GRID
+        )
+    }
+}
+
+@Preview(name = "Recap Video Modal", showSystemUi = true)
+@Composable
+private fun RecapVideoModalPreview() {
+    val sampleMonth = YearMonth.of(2026, 12)
+    val samplePhotos = listOf(
+        DiaryPhoto(id = "1", authorName = "Rina", dateKey = sampleMonth.atDay(1).toString()),
+        DiaryPhoto(id = "2", authorName = "Farhan", dateKey = sampleMonth.atDay(4).toString()),
+        DiaryPhoto(id = "3", authorName = "Dimas", dateKey = sampleMonth.atDay(6).toString()),
+        DiaryPhoto(id = "4", authorName = "Salsa", dateKey = sampleMonth.atDay(9).toString()),
+        DiaryPhoto(id = "5", authorName = "Rina", dateKey = sampleMonth.atDay(10).toString())
+    )
+
+    LooplnTheme {
+        RecapVideoModal(
+            photos = samplePhotos,
+            periodTitle = "Desember 2026",
+            onClose = {}
+        )
+    }
+}
+
+@Preview(name = "Video Recap Card States")
+@Composable
+private fun VideoRecapCardStatesPreview() {
+    val sampleMonth = YearMonth.of(2026, 12)
+    val threePhotos = listOf(
+        DiaryPhoto(id = "1", authorName = "Rina", dateKey = sampleMonth.atDay(1).toString()),
+        DiaryPhoto(id = "2", authorName = "Farhan", dateKey = sampleMonth.atDay(4).toString()),
+        DiaryPhoto(id = "3", authorName = "Dimas", dateKey = sampleMonth.atDay(9).toString())
+    )
+    val fivePhotos = threePhotos + listOf(
+        DiaryPhoto(id = "4", authorName = "Salsa", dateKey = sampleMonth.atDay(10).toString()),
+        DiaryPhoto(id = "5", authorName = "Rina", dateKey = sampleMonth.atDay(11).toString())
+    )
+
+    LooplnTheme {
+        Column(
+            modifier = Modifier
+                .background(RayoBaseCream)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            VideoRecapCard(
+                selectedMonth = sampleMonth,
+                selectedPeriod = RecapVideoPeriod.MONTH,
+                periodTitle = "Desember 2026",
+                periodPhotos = threePhotos,
+                onSelectPeriod = {},
+                onCreateVideo = {}
+            )
+            VideoRecapCard(
+                selectedMonth = sampleMonth,
+                selectedPeriod = RecapVideoPeriod.YEAR,
+                periodTitle = "Tahun 2026",
+                periodPhotos = fivePhotos,
+                onSelectPeriod = {},
+                onCreateVideo = {}
+            )
+        }
     }
 }

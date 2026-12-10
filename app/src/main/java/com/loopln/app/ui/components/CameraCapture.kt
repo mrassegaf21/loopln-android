@@ -141,7 +141,11 @@ class CameraController(private val context: Context) {
                         }
 
                         val authorName = ProfileStore(context.applicationContext).name.value
-                        DiaryRepository.uploadPhoto(file = file, authorName = authorName)
+                        DiaryRepository.uploadPhoto(
+                            file = file,
+                            authorName = authorName,
+                            context = context.applicationContext
+                        )
                     }
                 }
 

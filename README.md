@@ -16,7 +16,6 @@ Loopln menghadirkan berbagai fitur untuk mendukung pengalaman sosial yang lebih 
 | **Loop Diary** | Mengabadikan dan membagikan dokumentasi momen kebersamaan. |
 | **Memory Recap** | Menampilkan rangkuman kenangan dari aktivitas yang telah dilakukan. |
 | **Random Picker** | Membantu menentukan pilihan secara acak. |
-| **Mini Polling** | Membuat polling untuk mengambil keputusan bersama. |
 
 ## 🛠️ Teknologi yang Digunakan
 
