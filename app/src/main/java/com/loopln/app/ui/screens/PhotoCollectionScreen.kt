@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
+import com.loopln.app.data.DiaryRepository
 import com.loopln.app.data.LocalPhotoStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -106,6 +110,7 @@ private fun decodeFileBitmap(file: File, sampleSize: Int): ImageBitmap? = try {
 @Composable
 fun PhotoCollectionScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val photos by LocalPhotoStore.photos.collectAsState()
     var selectedPhoto by remember { mutableStateOf<File?>(null) }
 
@@ -192,7 +197,13 @@ fun PhotoCollectionScreen(onBack: () -> Unit) {
         selectedPhoto?.let { activeFile ->
             PhotoPreviewOverlay(
                 file = activeFile,
-                onClose = { selectedPhoto = null }
+                onClose = { selectedPhoto = null },
+                onDelete = {
+                    selectedPhoto = null
+                    scope.launch {
+                        DiaryRepository.deleteLocalAndRemotePhoto(ctx, activeFile)
+                    }
+                }
             )
         }
     }
@@ -227,7 +238,8 @@ private fun PhotoThumb(
 @Composable
 private fun PhotoPreviewOverlay(
     file: File,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val fullBmp by produceState<ImageBitmap?>(initialValue = null, file) {
         value = withContext(Dispatchers.IO) { decodeFileBitmap(file, sampleSize = 1) }
@@ -242,21 +254,42 @@ private fun PhotoPreviewOverlay(
             .navigationBarsPadding()
             .padding(16.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(PhotoCardIvory)
-                .clickable { onClose() },
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.align(Alignment.TopEnd),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Tutup foto",
-                tint = PhotoTerracotta,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .clickable { onDelete() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Hapus foto",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(PhotoCardIvory)
+                    .clickable { onClose() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Tutup foto",
+                    tint = PhotoTerracotta,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
 
         fullBmp?.let {

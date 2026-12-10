@@ -29,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -47,6 +49,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.loopln.app.data.DiaryRepository
 import com.loopln.app.data.FirebaseClient
 import com.loopln.app.data.ProfileStore
 import com.loopln.app.ui.screens.HangoutPlannerScreen
@@ -79,7 +82,8 @@ fun LooplnApp() {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBar = tabs.any { it.route.path == currentRoute }
+    var hideBottomBarForOverlay by remember { mutableStateOf(false) }
+    val showBar = tabs.any { it.route.path == currentRoute } && !hideBottomBarForOverlay
 
     val context = LocalContext.current
     val profile = remember { ProfileStore(context.applicationContext) }
@@ -89,7 +93,13 @@ fun LooplnApp() {
     }
 
     LaunchedEffect(Unit) {
-        FirebaseClient.ensureAnonymousAuth()
+        val authResult = FirebaseClient.ensureAnonymousAuth()
+        if (authResult.isSuccess) {
+            DiaryRepository.syncPendingLocalPhotos(
+                context = context.applicationContext,
+                authorName = profile.name.value
+            )
+        }
     }
 
     Box(
@@ -117,8 +127,12 @@ fun LooplnApp() {
             composable(Route.Split.path) { SplitBillScreen() }
             composable(Route.RandomPicker.path) { RandomPickerScreen(navController) }
             composable(Route.Wishlist.path) { WishlistScreen() }
-            composable(Route.MemoryRecap.path) { RecapScreen() }
-            composable(Route.Diary.path) { RecapScreen() }
+            composable(Route.MemoryRecap.path) {
+                RecapScreen(onFullScreenOverlayChange = { hideBottomBarForOverlay = it })
+            }
+            composable(Route.Diary.path) {
+                RecapScreen(onFullScreenOverlayChange = { hideBottomBarForOverlay = it })
+            }
             composable(Route.Photos.path) {
                 PhotoCollectionScreen(onBack = { navController.popBackStack() })
             }

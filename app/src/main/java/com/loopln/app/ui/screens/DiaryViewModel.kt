@@ -1,6 +1,7 @@
 package com.loopln.app.ui.screens
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.loopln.app.data.DiaryPhoto
 import com.loopln.app.data.DiaryRepository
@@ -27,7 +28,7 @@ data class DiaryUiState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class DiaryViewModel : ViewModel() {
+class DiaryViewModel(application: Application) : AndroidViewModel(application) {
     private val refreshTrigger = MutableStateFlow(0)
 
     private val _uiState = MutableStateFlow(
@@ -40,13 +41,16 @@ class DiaryViewModel : ViewModel() {
             refreshTrigger
                 .flatMapLatest { DiaryRepository.observePhotos() }
                 .collect { result ->
-                    result.onSuccess { photos ->
+                    result.onSuccess { rawPhotos ->
+                        val photos = rawPhotos.sortedWith(
+                            compareBy<DiaryPhoto> { it.localDate() }.thenBy { it.createdAt }
+                        )
                         val grouped = photos.groupBy { it.localDate() }
                         val monthList = grouped.keys
                             .map { YearMonth.from(it) }
                             .ifEmpty { listOf(YearMonth.now()) }
                             .distinct()
-                            .sortedDescending()
+                            .sorted()
 
                         _uiState.update {
                             it.copy(
@@ -83,8 +87,9 @@ class DiaryViewModel : ViewModel() {
     }
 
     fun deletePhoto(photo: DiaryPhoto) {
+        val appContext = getApplication<Application>().applicationContext
         viewModelScope.launch {
-            DiaryRepository.deletePhoto(photo)
+            DiaryRepository.deletePhoto(photo = photo, context = appContext)
         }
     }
 }
