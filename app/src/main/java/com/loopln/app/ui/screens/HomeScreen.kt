@@ -55,7 +55,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import com.loopln.app.data.ActivityRepository
-import com.loopln.app.data.BillState
+import com.loopln.app.data.BillFolder
+import com.loopln.app.data.SplitBillRepository
 import com.loopln.app.data.SplitBillStore
 import com.loopln.app.data.formatDate
 import com.loopln.app.data.todayUtcMillis
@@ -77,10 +78,10 @@ private val RayoTaupe = Color(0xFF6E615A)
 private fun rupiah(v: Long): String =
     "Rp " + v.toString().reversed().chunked(3).joinToString(".").reversed()
 
-private fun unpaidOf(bill: BillState): Pair<Long, Int> {
+private fun unpaidOf(folders: List<BillFolder>): Pair<Long, Int> {
     var sum = 0L
     var people = 0
-    bill.folders.forEach { folder ->
+    folders.forEach { folder ->
         folder.payers.forEach { p ->
             if (!p.paid) {
                 sum += p.amount
@@ -173,21 +174,27 @@ fun HomeScreen(navController: NavController, name: String = "Teman") {
         .filter { it.dateMillis >= today }
         .minByOrNull { it.dateMillis }
 
-    var bill by remember { mutableStateOf(store.load()) }
+    val remoteFolders by SplitBillRepository.folders.collectAsState()
+    val isBillLoading by SplitBillRepository.isLoading.collectAsState()
+    val billError by SplitBillRepository.errorMessage.collectAsState()
+    var localBill by remember { mutableStateOf(store.load()) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                bill = store.load()
+                localBill = store.load()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(Unit) {
-        bill = store.load()
+        localBill = store.load()
+        ActivityRepository.startObserving()
+        SplitBillRepository.startObserving()
     }
 
-    val (unpaidTotal, unpaidPeople) = unpaidOf(bill)
+    val activeFolders = if (!isBillLoading && billError == null) remoteFolders else localBill.folders
+    val (unpaidTotal, unpaidPeople) = unpaidOf(activeFolders)
 
     val scroll = rememberScrollState()
     var showAgenda by rememberSaveable { mutableStateOf(false) }

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,6 +57,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -666,6 +668,7 @@ private fun EditHangoutDialog(
                         onSave(
                             Hangout(
                                 id = initialPlan.id,
+                                groupId = initialPlan.groupId,
                                 title = title.trim(),
                                 dateMillis = d,
                                 time = time,
@@ -726,8 +729,14 @@ fun HangoutPlannerScreen(prefillTitle: String = "") {
     val fontFamily = LocalTextStyle.current.fontFamily
 
     val hangouts by ActivityRepository.items.collectAsState()
+    val isLoading by ActivityRepository.isLoading.collectAsState()
+    val errorMessage by ActivityRepository.errorMessage.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        ActivityRepository.startObserving()
+    }
 
     var editingPlan by remember { mutableStateOf<Hangout?>(null) }
 
@@ -738,6 +747,7 @@ fun HangoutPlannerScreen(prefillTitle: String = "") {
     var friendInput by remember { mutableStateOf("") }
     var friends by remember { mutableStateOf(listOf<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
 
@@ -806,17 +816,31 @@ fun HangoutPlannerScreen(prefillTitle: String = "") {
             fontFamily = fontFamily,
             onDismiss = { editingPlan = null },
             onSave = { updated ->
-                ActivityRepository.save(updated)
-                editingPlan = null
                 scope.launch {
-                    snackbarHostState.showSnackbar("Perubahan rencana disimpan")
+                    ActivityRepository.save(updated)
+                        .onSuccess {
+                            editingPlan = null
+                            snackbarHostState.showSnackbar("Perubahan rencana disimpan")
+                        }
+                        .onFailure { err ->
+                            snackbarHostState.showSnackbar(
+                                err.localizedMessage ?: "Gagal menyimpan perubahan rencana"
+                            )
+                        }
                 }
             },
             onDelete = { id ->
-                ActivityRepository.delete(id)
-                editingPlan = null
                 scope.launch {
-                    snackbarHostState.showSnackbar("Rencana dihapus")
+                    ActivityRepository.delete(id)
+                        .onSuccess {
+                            editingPlan = null
+                            snackbarHostState.showSnackbar("Rencana dihapus")
+                        }
+                        .onFailure { err ->
+                            snackbarHostState.showSnackbar(
+                                err.localizedMessage ?: "Gagal menghapus rencana"
+                            )
+                        }
                 }
             }
         )
@@ -972,6 +996,7 @@ fun HangoutPlannerScreen(prefillTitle: String = "") {
                     }
 
                     Button(
+                        enabled = !isSaving,
                         onClick = {
                             val d = dateMillis
                             val msg = when {
@@ -983,19 +1008,25 @@ fun HangoutPlannerScreen(prefillTitle: String = "") {
                             error = msg
                             if (msg == null && d != null) {
                                 val everyone = (listOf(userName).filter { it.isNotBlank() } + friends).distinct()
-                                ActivityRepository.save(
-                                    Hangout(
-                                        id = "",
-                                        title = title.trim(),
-                                        dateMillis = d,
-                                        time = time,
-                                        location = location.trim(),
-                                        participantIds = everyone
-                                    )
-                                )
-                                resetForm()
+                                isSaving = true
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Rencana hangout ditambahkan")
+                                    val res = ActivityRepository.save(
+                                        Hangout(
+                                            id = "",
+                                            title = title.trim(),
+                                            dateMillis = d,
+                                            time = time,
+                                            location = location.trim(),
+                                            participantIds = everyone
+                                        )
+                                    )
+                                    isSaving = false
+                                    res.onSuccess {
+                                        resetForm()
+                                        snackbarHostState.showSnackbar("Rencana hangout ditambahkan")
+                                    }.onFailure { err ->
+                                        error = err.localizedMessage ?: "Gagal menyimpan rencana"
+                                    }
                                 }
                             }
                         },
@@ -1015,7 +1046,7 @@ fun HangoutPlannerScreen(prefillTitle: String = "") {
                         )
                     ) {
                         Text(
-                            text = "Simpan rencana",
+                            text = if (isSaving) "Menyimpan..." else "Simpan rencana",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
@@ -1025,18 +1056,85 @@ fun HangoutPlannerScreen(prefillTitle: String = "") {
                 }
             }
 
-            items(hangouts.sortedBy { it.dateMillis }, key = { it.id }) { h ->
-                HangoutItemCard(
-                    h = h,
-                    fontFamily = fontFamily,
-                    onEditClick = { editingPlan = h },
-                    onDeleteClick = {
-                        ActivityRepository.delete(h.id)
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Rencana dihapus")
+            errorMessage?.let { err ->
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(RayoBlushPink.copy(alpha = 0.35f))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = err,
+                            color = RayoEspresso,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                ActivityRepository.startObserving(forceRestart = true)
+                            }
+                        ) {
+                            Text(
+                                text = "Coba lagi",
+                                color = RayoTerracotta,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = fontFamily
+                            )
                         }
                     }
-                )
+                }
+            }
+
+            if (isLoading && hangouts.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(RayoCardIvory)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = RayoTerracotta,
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            text = "Memuat rencana hangout...",
+                            color = RayoTaupe,
+                            fontSize = 14.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+            } else {
+                items(hangouts.sortedBy { it.dateMillis }, key = { it.id }) { h ->
+                    HangoutItemCard(
+                        h = h,
+                        fontFamily = fontFamily,
+                        onEditClick = { editingPlan = h },
+                        onDeleteClick = {
+                            scope.launch {
+                                ActivityRepository.delete(h.id)
+                                    .onSuccess {
+                                        snackbarHostState.showSnackbar("Rencana dihapus")
+                                    }
+                                    .onFailure { err ->
+                                        snackbarHostState.showSnackbar(
+                                            err.localizedMessage ?: "Gagal menghapus rencana"
+                                        )
+                                    }
+                            }
+                        }
+                    )
+                }
             }
         }
     }

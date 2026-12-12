@@ -86,6 +86,16 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
         refreshTrigger.update { it + 1 }
     }
 
+    fun retrySync(authorName: String) {
+        val appContext = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            DiaryRepository.syncPendingLocalPhotos(
+                context = appContext,
+                authorName = authorName
+            )
+        }
+    }
+
     fun deletePhoto(photo: DiaryPhoto) {
         val appContext = getApplication<Application>().applicationContext
         viewModelScope.launch {

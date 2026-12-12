@@ -25,19 +25,21 @@ data class PaidRecord(
 )
 
 data class BillPayer(
-    val name: String,
+    val name: String = "",
     val paid: Boolean = false,
     val amount: Long = 0L,
     val note: String = ""
 )
 
 data class BillFolder(
-    val id: String = UUID.randomUUID().toString(),
-    val title: String,
-    val modeLabel: String,
-    val total: Long = 0L,
-    val totalAmount: Long = total,
-    val payers: List<BillPayer> = emptyList()
+    val id: String = "",
+    val groupId: String = "grup1",
+    val authorUid: String = "",
+    val title: String = "",
+    val modeLabel: String = "",
+    val totalAmount: Long = 0L,
+    val payers: List<BillPayer> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 data class BillState(
@@ -119,12 +121,13 @@ class SplitBillStore(context: Context) {
                 folders = (0 until arrFolders.length()).map {
                     val f = arrFolders.getJSONObject(it)
                     val arrP = f.optJSONArray("payers") ?: JSONArray()
-                    val folderTotal = f.optLong("total", f.optLong("totalAmount"))
+                    val folderTotal = f.optLong("totalAmount", f.optLong("total"))
                     BillFolder(
                         id = f.optString("id", UUID.randomUUID().toString()),
+                        groupId = f.optString("groupId", "grup1"),
+                        authorUid = f.optString("authorUid", ""),
                         title = f.getString("title"),
                         modeLabel = f.getString("modeLabel"),
-                        total = folderTotal,
                         totalAmount = folderTotal,
                         payers = (0 until arrP.length()).map { pi ->
                             val p = arrP.getJSONObject(pi)
@@ -134,7 +137,8 @@ class SplitBillStore(context: Context) {
                                 amount = p.optLong("amount"),
                                 note = p.optString("note", "")
                             )
-                        }
+                        },
+                        createdAt = f.optLong("createdAt", System.currentTimeMillis())
                     )
                 }
             )
@@ -186,10 +190,12 @@ class SplitBillStore(context: Context) {
                     put(
                         JSONObject()
                             .put("id", f.id)
+                            .put("groupId", f.groupId)
+                            .put("authorUid", f.authorUid)
                             .put("title", f.title)
                             .put("modeLabel", f.modeLabel)
-                            .put("total", f.total)
-                            .put("totalAmount", f.total)
+                            .put("totalAmount", f.totalAmount)
+                            .put("createdAt", f.createdAt)
                             .put("payers", JSONArray().apply {
                                 f.payers.forEach { p ->
                                     put(
@@ -206,6 +212,10 @@ class SplitBillStore(context: Context) {
             })
         prefs.edit().putString("bill", o.toString()).apply()
     }
+
+    var isMigratedToCloud: Boolean
+        get() = prefs.getBoolean("migrated_to_cloud", false)
+        set(v) { prefs.edit().putBoolean("migrated_to_cloud", v).apply() }
 }
 
 class SpinStore(context: Context) {
@@ -223,4 +233,8 @@ class SpinStore(context: Context) {
             emptyList()
         }
         set(v) { prefs.edit().putString("results", JSONArray(v).toString()).apply() }
+
+    var isMigratedToCloud: Boolean
+        get() = prefs.getBoolean("migrated_to_cloud", false)
+        set(v) { prefs.edit().putBoolean("migrated_to_cloud", v).apply() }
 }

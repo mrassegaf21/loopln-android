@@ -2,22 +2,37 @@ package com.loopln.app.data
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.seconds
 
 sealed interface UploadStatus {
     data object Idle : UploadStatus
@@ -32,17 +47,60 @@ object DiaryRepository {
     private const val KEY_SYNCED_FILES = "synced_files"
     private const val PREFIX_FILE_TO_PHOTO = "file_photo_"
     private const val PREFIX_PHOTO_TO_FILE = "photo_file_"
+    private const val MAX_CONCURRENT_SYNC_UPLOADS = 3
 
     private val syncMutex = Mutex()
+    private val prefsLock = Any()
+    private val statusLock = Any()
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var statusResetJob: Job? = null
+    private val fileMutexes = ConcurrentHashMap<String, Mutex>()
+    private val inFlightFiles = ConcurrentHashMap.newKeySet<String>()
 
     private val _uploadStatus = MutableStateFlow<UploadStatus>(UploadStatus.Idle)
     val uploadStatus: StateFlow<UploadStatus> = _uploadStatus.asStateFlow()
+
+    private fun setUploadStatus(status: UploadStatus) {
+        synchronized(statusLock) {
+            statusResetJob?.cancel()
+            statusResetJob = null
+            _uploadStatus.value = status
+            if (status is UploadStatus.Success) {
+                statusResetJob = repoScope.launch {
+                    delay(3.seconds)
+                    synchronized(statusLock) {
+                        if (_uploadStatus.value === UploadStatus.Success) {
+                            _uploadStatus.value = UploadStatus.Idle
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun notifyPreparingUpload(message: String = "Menyiapkan & mengunggah foto ke Recap...") {
+        synchronized(statusLock) {
+            if (_uploadStatus.value !is UploadStatus.Uploading) {
+                setUploadStatus(UploadStatus.Uploading(message))
+            }
+        }
+    }
+
+    fun notifyUploadError(message: String) {
+        setUploadStatus(UploadStatus.Error(message))
+    }
 
     private fun diaryCollection(groupId: String) =
         FirebaseClient.firestore
             .collection("groups")
             .document(groupId)
             .collection("diary")
+
+    private fun mutexForFile(fileName: String): Mutex =
+        fileMutexes.getOrPut(fileName) { Mutex() }
+
+    private fun deterministicPhotoId(authorUid: String, fileName: String): String =
+        UUID.nameUUIDFromBytes("$authorUid:$fileName".toByteArray(Charsets.UTF_8)).toString()
 
     fun observePhotos(groupId: String = FirebaseClient.DEFAULT_GROUP_ID): Flow<Result<List<DiaryPhoto>>> =
         callbackFlow {
@@ -64,11 +122,19 @@ object DiaryRepository {
                         return@addSnapshotListener
                     }
 
-                    val photos = snapshot?.documents?.mapNotNull { doc ->
+                    val rawPhotos = snapshot?.documents?.mapNotNull { doc ->
                         doc.toObject(DiaryPhoto::class.java)?.let { item ->
                             if (item.id.isBlank()) item.copy(id = doc.id) else item
                         }
                     }.orEmpty()
+
+                    val photos = rawPhotos.distinctBy { item ->
+                        if (item.createdAt > 0L && item.authorUid.isNotBlank()) {
+                            "${item.authorUid}_${item.createdAt}"
+                        } else {
+                            item.id
+                        }
+                    }
 
                     trySend(Result.success(photos))
                 }
@@ -84,40 +150,93 @@ object DiaryRepository {
         context: Context? = null,
         statusMessage: String = "Mengunggah foto terbaru ke Recap..."
     ): Result<DiaryPhoto> {
-        _uploadStatus.value = UploadStatus.Uploading(statusMessage)
-        return runCatching {
-            val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
-            val photoId = UUID.randomUUID().toString()
-            val createdAt = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
-            val localDate = Instant.ofEpochMilli(createdAt)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-            val dateKey = localDate.toString()
-
-            val cloudinaryResult = CloudinaryUploader.uploadImage(file)
-
-            val photo = DiaryPhoto(
-                id = photoId,
-                groupId = groupId,
-                authorUid = user.uid,
-                authorName = authorName.ifBlank { "Teman" },
-                imageUrl = cloudinaryResult.secureUrl,
-                storagePath = cloudinaryResult.publicId,
-                caption = caption.trim(),
-                createdAt = createdAt,
-                dateKey = dateKey
-            )
-
-            diaryCollection(groupId).document(photoId).set(photo).await()
-            context?.let { markFileSynced(it, file.name, photoId) }
-            photo
-        }.onSuccess {
-            _uploadStatus.value = UploadStatus.Success
+        setUploadStatus(UploadStatus.Uploading(statusMessage))
+        return uploadPhotoInternal(
+            file = file,
+            authorName = authorName,
+            groupId = groupId,
+            caption = caption,
+            context = context
+        ).onSuccess {
+            setUploadStatus(UploadStatus.Success)
         }.onFailure { e ->
             Log.w(TAG, "Failed uploading diary photo", e)
-            _uploadStatus.value = UploadStatus.Error(
-                e.localizedMessage ?: "Gagal mengunggah foto"
+            setUploadStatus(
+                UploadStatus.Error(
+                    e.localizedMessage ?: "Gagal mengunggah foto"
+                )
             )
+        }
+    }
+
+    private suspend fun uploadPhotoInternal(
+        file: File,
+        authorName: String,
+        groupId: String,
+        caption: String,
+        context: Context?
+    ): Result<DiaryPhoto> {
+        val appContext = context?.applicationContext
+        val fileName = file.name
+        inFlightFiles.add(fileName)
+        return try {
+            mutexForFile(fileName).withLock {
+                runCatching {
+                    val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+
+                    if (appContext != null && isFileSynced(appContext, fileName)) {
+                        val existingId = getPhotoIdForFile(appContext, fileName)
+                        if (!existingId.isNullOrBlank()) {
+                            val existingSnap = diaryCollection(groupId).document(existingId).get().await()
+                            existingSnap.toObject(DiaryPhoto::class.java)?.let { existingPhoto ->
+                                return@runCatching if (existingPhoto.id.isBlank()) {
+                                    existingPhoto.copy(id = existingSnap.id)
+                                } else {
+                                    existingPhoto
+                                }
+                            }
+                        }
+                    }
+
+                    val photoId = deterministicPhotoId(user.uid, fileName)
+                    val deterministicSnap = diaryCollection(groupId).document(photoId).get().await()
+                    if (deterministicSnap.exists()) {
+                        val existingPhoto = deterministicSnap.toObject(DiaryPhoto::class.java)?.let { item ->
+                            if (item.id.isBlank()) item.copy(id = deterministicSnap.id) else item
+                        }
+                        if (existingPhoto != null) {
+                            appContext?.let { markFileSynced(it, fileName, photoId) }
+                            return@runCatching existingPhoto
+                        }
+                    }
+
+                    val createdAt = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
+                    val localDate = Instant.ofEpochMilli(createdAt)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                    val dateKey = localDate.toString()
+
+                    val cloudinaryResult = CloudinaryUploader.uploadImage(file)
+
+                    val photo = DiaryPhoto(
+                        id = photoId,
+                        groupId = groupId,
+                        authorUid = user.uid,
+                        authorName = authorName.trim().ifBlank { "Teman" }.take(50),
+                        imageUrl = cloudinaryResult.secureUrl,
+                        storagePath = cloudinaryResult.publicId.take(200),
+                        caption = caption.trim().take(300),
+                        createdAt = createdAt,
+                        dateKey = dateKey
+                    )
+
+                    diaryCollection(groupId).document(photoId).set(photo).await()
+                    appContext?.let { markFileSynced(it, fileName, photoId) }
+                    photo
+                }
+            }
+        } finally {
+            inFlightFiles.remove(fileName)
         }
     }
 
@@ -139,21 +258,38 @@ object DiaryRepository {
                 if (localFiles.isEmpty()) return@withContext
 
                 val syncedNames = getSyncedFileNames(appContext)
-                val candidates = localFiles.filter { it.name !in syncedNames }
+                val candidates = localFiles.filter { f ->
+                    f.name !in syncedNames && f.name !in inFlightFiles
+                }
                 if (candidates.isEmpty()) return@withContext
 
+                setUploadStatus(
+                    UploadStatus.Uploading("Memeriksa & menyinkronkan ${candidates.size} foto...")
+                )
+
                 val authResult = FirebaseClient.ensureAnonymousAuth()
-                if (authResult.isFailure) return@withContext
+                val user = authResult.getOrNull()
+                if (user == null) {
+                    val err = authResult.exceptionOrNull()
+                    setUploadStatus(
+                        UploadStatus.Error(
+                            err?.localizedMessage ?: "Koneksi belum siap untuk menyinkronkan foto"
+                        )
+                    )
+                    return@withContext
+                }
 
                 val existingDocsByCreatedAt = runCatching {
                     diaryCollection(groupId).get().await().documents.mapNotNull { doc ->
+                        val docUid = doc.getString("authorUid")
                         val createdAt = doc.getLong("createdAt") ?: return@mapNotNull null
-                        createdAt to doc.id
+                        if (docUid == user.uid) createdAt to doc.id else null
                     }.toMap()
                 }.getOrElse { emptyMap() }
 
                 val toUpload = mutableListOf<File>()
                 for (file in candidates) {
+                    if (file.name in inFlightFiles || isFileSynced(appContext, file.name)) continue
                     val createdAt = file.lastModified()
                     val matchedPhotoId = existingDocsByCreatedAt[createdAt]
                     if (createdAt > 0L && matchedPhotoId != null) {
@@ -163,19 +299,54 @@ object DiaryRepository {
                     }
                 }
 
-                if (toUpload.isEmpty()) return@withContext
-
-                toUpload.forEachIndexed { index, file ->
-                    val result = uploadPhoto(
-                        file = file,
-                        authorName = authorName,
-                        groupId = groupId,
-                        context = appContext,
-                        statusMessage = "Menyinkronkan foto sebelumnya (${index + 1}/${toUpload.size})..."
-                    )
-                    if (result.isFailure) {
-                        return@withContext
+                if (toUpload.isEmpty()) {
+                    if (inFlightFiles.isEmpty()) {
+                        setUploadStatus(UploadStatus.Idle)
                     }
+                    return@withContext
+                }
+
+                val total = toUpload.size
+                val completedCount = AtomicInteger(0)
+                val firstFailure = AtomicReference<Throwable?>(null)
+                val semaphore = Semaphore(MAX_CONCURRENT_SYNC_UPLOADS)
+
+                setUploadStatus(UploadStatus.Uploading("Menyinkronkan foto (0/$total)..."))
+
+                coroutineScope {
+                    toUpload.map { file ->
+                        async {
+                            semaphore.withPermit {
+                                val res = uploadPhotoInternal(
+                                    file = file,
+                                    authorName = authorName,
+                                    groupId = groupId,
+                                    caption = "",
+                                    context = appContext
+                                )
+                                res.onSuccess {
+                                    val done = completedCount.incrementAndGet()
+                                    setUploadStatus(
+                                        UploadStatus.Uploading("Menyinkronkan foto ($done/$total)...")
+                                    )
+                                }.onFailure { err ->
+                                    Log.w(TAG, "Failed syncing local photo ${file.name}", err)
+                                    firstFailure.compareAndSet(null, err)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+
+                val err = firstFailure.get()
+                if (err == null) {
+                    setUploadStatus(UploadStatus.Success)
+                } else {
+                    setUploadStatus(
+                        UploadStatus.Error(
+                            err.localizedMessage ?: "Gagal menyinkronkan beberapa foto"
+                        )
+                    )
                 }
             }
         }
@@ -184,13 +355,29 @@ object DiaryRepository {
     suspend fun deletePhoto(
         photo: DiaryPhoto,
         context: Context? = null
-    ): Result<Unit> = runCatching {
-        FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        diaryCollection(photo.groupId).document(photo.id).delete().await()
-        context?.let { ctx ->
-            deleteMatchingLocalFiles(ctx.applicationContext, photo)
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+            diaryCollection(photo.groupId).document(photo.id).delete().await()
+
+            if (photo.createdAt > 0L && photo.authorUid == user.uid) {
+                runCatching {
+                    val dupes = diaryCollection(photo.groupId)
+                        .whereEqualTo("createdAt", photo.createdAt)
+                        .get()
+                        .await()
+                    dupes.documents.forEach { doc ->
+                        if (doc.id != photo.id && doc.getString("authorUid") == user.uid) {
+                            doc.reference.delete().await()
+                        }
+                    }
+                }
+            }
+
+            if (context != null) {
+                deleteMatchingLocalFiles(context.applicationContext, photo)
+            }
         }
-        Unit
     }
 
     suspend fun deleteLocalAndRemotePhoto(
@@ -217,14 +404,17 @@ object DiaryRepository {
                 runCatching {
                     diaryCollection(groupId).document(mappedPhotoId).delete().await()
                 }
-            } else if (createdAt > 0L) {
-                val snap = diaryCollection(groupId)
-                    .whereEqualTo("createdAt", createdAt)
-                    .get()
-                    .await()
-                snap.documents.forEach { doc ->
-                    if (doc.getString("authorUid") == user.uid) {
-                        doc.reference.delete().await()
+            }
+            if (createdAt > 0L) {
+                runCatching {
+                    val snap = diaryCollection(groupId)
+                        .whereEqualTo("createdAt", createdAt)
+                        .get()
+                        .await()
+                    snap.documents.forEach { doc ->
+                        if (doc.id != mappedPhotoId && doc.getString("authorUid") == user.uid) {
+                            doc.reference.delete().await()
+                        }
                     }
                 }
             }
@@ -233,8 +423,10 @@ object DiaryRepository {
 
     private fun deleteMatchingLocalFiles(context: Context, photo: DiaryPhoto) {
         val dir = File(context.filesDir, "loopln_photos")
-        val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
-        val mappedFileName = prefs.getString("$PREFIX_PHOTO_TO_FILE${photo.id}", null)
+        val mappedFileName = synchronized(prefsLock) {
+            val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+            prefs.getString("$PREFIX_PHOTO_TO_FILE${photo.id}", null)
+        }
 
         var deletedAny = false
         if (!mappedFileName.isNullOrBlank()) {
@@ -262,39 +454,46 @@ object DiaryRepository {
         }
     }
 
-    private fun getSyncedFileNames(context: Context): Set<String> {
+    private fun getSyncedFileNames(context: Context): Set<String> = synchronized(prefsLock) {
         val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
-        return prefs.getStringSet(KEY_SYNCED_FILES, emptySet()).orEmpty()
+        HashSet(prefs.getStringSet(KEY_SYNCED_FILES, emptySet()).orEmpty())
     }
 
-    private fun getPhotoIdForFile(context: Context, fileName: String): String? {
+    private fun isFileSynced(context: Context, fileName: String): Boolean =
+        fileName in getSyncedFileNames(context)
+
+    private fun getPhotoIdForFile(context: Context, fileName: String): String? = synchronized(prefsLock) {
         val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
-        return prefs.getString("$PREFIX_FILE_TO_PHOTO$fileName", null)
+        prefs.getString("$PREFIX_FILE_TO_PHOTO$fileName", null)
     }
 
     private fun markFileSynced(context: Context, fileName: String, photoId: String) {
-        val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
-        val updated = prefs.getStringSet(KEY_SYNCED_FILES, emptySet()).orEmpty().toMutableSet()
-        updated.add(fileName)
-        prefs.edit()
-            .putStringSet(KEY_SYNCED_FILES, updated)
-            .putString("$PREFIX_FILE_TO_PHOTO$fileName", photoId)
-            .putString("$PREFIX_PHOTO_TO_FILE$photoId", fileName)
-            .apply()
+        synchronized(prefsLock) {
+            val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+            val updated = HashSet(prefs.getStringSet(KEY_SYNCED_FILES, emptySet()).orEmpty())
+            updated.add(fileName)
+            prefs.edit(commit = true) {
+                putStringSet(KEY_SYNCED_FILES, updated)
+                putString("$PREFIX_FILE_TO_PHOTO$fileName", photoId)
+                putString("$PREFIX_PHOTO_TO_FILE$photoId", fileName)
+            }
+        }
     }
 
     private fun removeSyncMapping(context: Context, fileName: String?, photoId: String?) {
-        val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
-        val editor = prefs.edit()
-        if (!fileName.isNullOrBlank()) {
-            val updated = prefs.getStringSet(KEY_SYNCED_FILES, emptySet()).orEmpty().toMutableSet()
-            updated.remove(fileName)
-            editor.putStringSet(KEY_SYNCED_FILES, updated)
-            editor.remove("$PREFIX_FILE_TO_PHOTO$fileName")
+        synchronized(prefsLock) {
+            val prefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+            prefs.edit(commit = true) {
+                if (!fileName.isNullOrBlank()) {
+                    val updated = HashSet(prefs.getStringSet(KEY_SYNCED_FILES, emptySet()).orEmpty())
+                    updated.remove(fileName)
+                    putStringSet(KEY_SYNCED_FILES, updated)
+                    remove("$PREFIX_FILE_TO_PHOTO$fileName")
+                }
+                if (!photoId.isNullOrBlank()) {
+                    remove("$PREFIX_PHOTO_TO_FILE$photoId")
+                }
+            }
         }
-        if (!photoId.isNullOrBlank()) {
-            editor.remove("$PREFIX_PHOTO_TO_FILE$photoId")
-        }
-        editor.apply()
     }
 }

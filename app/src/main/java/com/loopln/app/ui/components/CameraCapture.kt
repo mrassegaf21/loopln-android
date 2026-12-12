@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.LifecycleOwner
 import com.loopln.app.data.DiaryRepository
@@ -54,6 +55,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.min
+
+private const val MAX_CAPTURED_PHOTO_SIDE = 1280
+private const val CAPTURED_PHOTO_JPEG_QUALITY = 85
 
 private fun processSquareUprightPhoto(file: File, mirrorFront: Boolean) {
     val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return
@@ -89,11 +93,19 @@ private fun processSquareUprightPhoto(file: File, mirrorFront: Boolean) {
     val squared = Bitmap.createBitmap(oriented, cropX, cropY, side, side)
     if (squared != oriented) oriented.recycle()
 
+    val outputBitmap = if (side > MAX_CAPTURED_PHOTO_SIDE) {
+        val scaled = squared.scale(MAX_CAPTURED_PHOTO_SIDE, MAX_CAPTURED_PHOTO_SIDE)
+        if (scaled != squared) squared.recycle()
+        scaled
+    } else {
+        squared
+    }
+
     FileOutputStream(file).use { out ->
-        squared.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        outputBitmap.compress(Bitmap.CompressFormat.JPEG, CAPTURED_PHOTO_JPEG_QUALITY, out)
         out.flush()
     }
-    squared.recycle()
+    outputBitmap.recycle()
 
     ExifInterface(file.absolutePath).apply {
         setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
@@ -126,6 +138,7 @@ class CameraController(private val context: Context) {
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    DiaryRepository.notifyPreparingUpload()
                     ioScope.launch {
                         val processed = runCatching {
                             processSquareUprightPhoto(file, mirrorFront = frontCamera)
@@ -133,6 +146,7 @@ class CameraController(private val context: Context) {
 
                         if (!processed) {
                             if (file.exists()) file.delete()
+                            DiaryRepository.notifyUploadError("Gagal memproses foto")
                             return@launch
                         }
 
@@ -151,6 +165,9 @@ class CameraController(private val context: Context) {
 
                 override fun onError(exception: ImageCaptureException) {
                     if (file.exists()) file.delete()
+                    DiaryRepository.notifyUploadError(
+                        exception.localizedMessage ?: "Gagal mengambil foto"
+                    )
                 }
             }
         )

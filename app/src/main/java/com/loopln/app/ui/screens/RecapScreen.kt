@@ -8,8 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,10 +43,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
@@ -119,6 +121,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private val RayoBaseCream = Color(0xFFF6EFE2)
 private val RayoCardIvory = Color(0xFFFCF7EE)
@@ -140,6 +143,8 @@ enum class RecapVideoPeriod {
 }
 
 private const val MIN_VIDEO_PHOTOS = 5
+
+private val PreviewSlideDuration = 1200.milliseconds
 
 private val IndonesianLocale: Locale = Locale.forLanguageTag("id-ID")
 
@@ -175,14 +180,14 @@ private fun Modifier.raisedCardSurface(
     baseColor: Color,
     highlightColor: Color = Color.White,
     shape: Shape = RoundedCornerShape(28.dp),
-    elevation: Dp = 10.dp
+    elevation: Dp = 10.dp,
 ): Modifier = this
     .shadow(
         elevation = elevation,
         shape = shape,
         clip = false,
         ambientColor = RayoEspresso.copy(alpha = 0.12f),
-        spotColor = RayoEspresso.copy(alpha = 0.20f)
+        spotColor = RayoEspresso.copy(alpha = 0.20f),
     )
     .clip(shape)
     .background(
@@ -291,6 +296,10 @@ fun RecapScreen(
     RecapContent(
         diaryState = diaryState,
         onRetry = diaryViewModel::retry,
+        onRetrySync = {
+            val authorName = ProfileStore(context.applicationContext).name.value
+            diaryViewModel.retrySync(authorName)
+        },
         onDeletePhoto = diaryViewModel::deletePhoto,
         onFullScreenOverlayChange = onFullScreenOverlayChange
     )
@@ -301,6 +310,7 @@ fun RecapContent(
     diaryState: DiaryUiState,
     initialViewMode: ArchiveViewMode = ArchiveViewMode.CALENDAR,
     onRetry: () -> Unit = {},
+    onRetrySync: () -> Unit = {},
     onDeletePhoto: (DiaryPhoto) -> Unit = {},
     onFullScreenOverlayChange: (Boolean) -> Unit = {}
 ) {
@@ -312,7 +322,7 @@ fun RecapContent(
     var selectedPhotos by remember { mutableStateOf<List<DiaryPhoto>?>(null) }
     var initialPageIndex by remember { mutableIntStateOf(0) }
 
-    val hasFullScreenOverlay = selectedPhotos != null || showVideoModal
+    val hasFullScreenOverlay = (selectedPhotos != null) || showVideoModal
     LaunchedEffect(hasFullScreenOverlay) {
         onFullScreenOverlayChange(hasFullScreenOverlay)
     }
@@ -321,7 +331,7 @@ fun RecapContent(
     }
 
     val monthsWithPhotos = remember(diaryState.photos) {
-        diaryState.photos.map { YearMonth.from(it.localDate()) }.toSet()
+        diaryState.photos.asSequence().map { YearMonth.from(it.localDate()) }.toSet()
     }
 
     val periodPhotos = remember(diaryState.photos, selectedMonth, videoPeriod) {
@@ -349,6 +359,10 @@ fun RecapContent(
         }
     }
 
+    val uploadingStatus = diaryState.uploadStatus as? UploadStatus.Uploading
+    val isUploading = uploadingStatus != null
+    val showEmptySyncCard = diaryState.photos.isEmpty() && uploadingStatus != null && !diaryState.isLoading
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -370,11 +384,19 @@ fun RecapContent(
                 )
             }
 
-            if (diaryState.uploadStatus is UploadStatus.Uploading ||
+            if (showEmptySyncCard) {
+                item {
+                    SyncingDiaryCard(message = uploadingStatus.message)
+                }
+            } else if (diaryState.uploadStatus is UploadStatus.Uploading ||
+                diaryState.uploadStatus is UploadStatus.Success ||
                 diaryState.uploadStatus is UploadStatus.Error
             ) {
                 item {
-                    UploadStatusBanner(uploadStatus = diaryState.uploadStatus)
+                    UploadStatusBanner(
+                        uploadStatus = diaryState.uploadStatus,
+                        onRetrySync = onRetrySync
+                    )
                 }
             }
 
@@ -389,15 +411,29 @@ fun RecapContent(
 
             if (diaryState.isLoading) {
                 item {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(28.dp))
                             .background(RayoCardIvory)
+                            .border(1.dp, RayoCardBorder, RoundedCornerShape(28.dp))
                             .padding(32.dp),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         CircularProgressIndicator(color = RayoTerracotta)
+                        Text(
+                            text = "Memuat foto Recap...",
+                            color = RayoEspresso,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Menyinkronkan kenangan bareng teman...",
+                            color = RayoTaupe,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             } else if (viewMode == ArchiveViewMode.CALENDAR) {
@@ -430,12 +466,14 @@ fun RecapContent(
                     )
                 }
 
-                if (diaryState.photos.isEmpty() && diaryState.errorMessage == null) {
+                if (diaryState.photos.isEmpty() && diaryState.errorMessage == null && !isUploading) {
                     item { EmptyDiaryHintCard() }
                 }
             } else {
                 if (diaryState.photos.isEmpty()) {
-                    item { EmptyDiaryHintCard() }
+                    if (!isUploading && diaryState.errorMessage == null) {
+                        item { EmptyDiaryHintCard() }
+                    }
                 } else {
                     item {
                         DiaryArchiveGrid(
@@ -492,45 +530,156 @@ fun RecapContent(
 }
 
 @Composable
-private fun UploadStatusBanner(uploadStatus: UploadStatus) {
-    if (uploadStatus is UploadStatus.Uploading) {
-        Row(
+private fun UploadStatusBanner(
+    uploadStatus: UploadStatus,
+    onRetrySync: () -> Unit
+) {
+    when (uploadStatus) {
+        is UploadStatus.Uploading -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(RayoMustard.copy(alpha = 0.22f))
+                    .border(1.dp, RayoMustard.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.2.dp,
+                    color = RayoTerracotta
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = uploadStatus.message,
+                        color = RayoEspresso,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Foto akan otomatis tampil di Recap setelah proses selesai.",
+                        color = RayoTaupe,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+        is UploadStatus.Success -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFFD4EDDA))
+                    .border(1.dp, Color(0xFF9ED0AA), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF155724),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Foto berhasil diunggah & disinkronkan ke Recap",
+                    color = Color(0xFF155724),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        is UploadStatus.Error -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(RayoBlushPink.copy(alpha = 0.4f))
+                    .border(1.dp, RayoTerracotta.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Gagal upload/sync foto",
+                        color = RayoEspresso,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = uploadStatus.message,
+                        color = RayoTaupe,
+                        fontSize = 12.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(RayoCardIvory)
+                        .clickable(role = Role.Button) { onRetrySync() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Coba lagi",
+                        color = RayoTerracotta,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        UploadStatus.Idle -> Unit
+    }
+}
+
+@Composable
+private fun SyncingDiaryCard(message: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(RayoCardIvory)
+            .border(1.dp, RayoMustard.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(RayoMustard.copy(alpha = 0.2f))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(RayoMustard.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.5.dp,
                 color = RayoTerracotta
             )
-            Text(
-                text = uploadStatus.message,
-                color = RayoEspresso,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
         }
-    } else if (uploadStatus is UploadStatus.Error) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(RayoBlushPink.copy(alpha = 0.4f))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Gagal upload foto: ${uploadStatus.message}",
-                color = RayoEspresso,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
+        Text(
+            text = message,
+            color = RayoEspresso,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = "Mohon tunggu sebentar, foto kamu sedang diunggah dan disinkronkan agar tampil di Recap.",
+            color = RayoTaupe,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -575,7 +724,7 @@ private fun DiaryMonthCalendarCard(
     val cells = remember(yearMonth, leadingEmpty, daysInMonth) {
         val totalSlots = leadingEmpty + daysInMonth
         val trailingEmpty = (7 - (totalSlots % 7)) % 7
-        buildList<Int?> {
+        buildList {
             repeat(leadingEmpty) { add(null) }
             for (d in 1..daysInMonth) add(d)
             repeat(trailingEmpty) { add(null) }
@@ -724,10 +873,14 @@ private fun DiaryCalendarDayCell(
     ) {
         if (coverPhoto != null) {
             val cellDescription = "Tanggal $dayNumber, ${photos.size} foto"
+            var isImageLoading by remember(coverPhoto.imageUrl) {
+                mutableStateOf(coverPhoto.imageUrl.isNotBlank())
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
+                    .background(RayoTerracotta.copy(alpha = 0.35f))
                     .border(
                         width = if (isToday) 2.dp else 1.dp,
                         color = if (isToday) RayoTerracotta else RayoCardBorder,
@@ -747,7 +900,10 @@ private fun DiaryCalendarDayCell(
                             .build(),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                        onLoading = { isImageLoading = true },
+                        onSuccess = { isImageLoading = false },
+                        onError = { isImageLoading = false }
                     )
                 } else {
                     Box(
@@ -762,6 +918,14 @@ private fun DiaryCalendarDayCell(
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.36f))
                 )
+
+                if (isImageLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 1.5.dp,
+                        color = Color.White.copy(alpha = 0.7f)
+                    )
+                }
 
                 Text(
                     text = dayNumber.toString(),
@@ -965,7 +1129,7 @@ private fun DiaryStoryViewerOverlay(
                         )
                     }
 
-                    if (currentUid != null && active.authorUid == currentUid) {
+                    if ((currentUid != null) && (active.authorUid == currentUid)) {
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
@@ -1009,22 +1173,79 @@ private fun DiaryStoryViewerOverlay(
                     .weight(1f)
             ) { page ->
                 val photo = photos[page]
+                var isImageLoading by remember(photo.imageUrl) {
+                    mutableStateOf(photo.imageUrl.isNotBlank())
+                }
+                var isImageError by remember(photo.imageUrl) {
+                    mutableStateOf(photo.imageUrl.isBlank())
+                }
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(photo.imageUrl)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = "Foto recap",
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(24.dp)),
-                        contentScale = ContentScale.Crop
-                    )
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color.White.copy(alpha = 0.08f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (photo.imageUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(photo.imageUrl)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = "Foto recap",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                onLoading = {
+                                    isImageLoading = true
+                                    isImageError = false
+                                },
+                                onSuccess = {
+                                    isImageLoading = false
+                                    isImageError = false
+                                },
+                                onError = {
+                                    isImageLoading = false
+                                    isImageError = true
+                                }
+                            )
+                        }
+
+                        if (isImageLoading) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(color = RayoMustard)
+                                Text(
+                                    text = "Memuat foto...",
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        } else if (isImageError) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BrokenImage,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = "Foto gagal dimuat",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1206,6 +1427,12 @@ private fun DiaryArchiveGrid(
             ) {
                 rowItems.forEach { (index, photo, showBadge) ->
                     val date = photo.localDate()
+                    var isImageLoading by remember(photo.imageUrl) {
+                        mutableStateOf(photo.imageUrl.isNotBlank())
+                    }
+                    var isImageError by remember(photo.imageUrl) {
+                        mutableStateOf(false)
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1213,7 +1440,8 @@ private fun DiaryArchiveGrid(
                             .clip(RoundedCornerShape(14.dp))
                             .background(RayoCardIvory)
                             .border(1.dp, RayoCardBorder, RoundedCornerShape(14.dp))
-                            .clickable(role = Role.Image) { onPhotoClick(index) }
+                            .clickable(role = Role.Image) { onPhotoClick(index) },
+                        contentAlignment = Alignment.Center
                     ) {
                         if (photo.imageUrl.isNotBlank()) {
                             AsyncImage(
@@ -1223,8 +1451,35 @@ private fun DiaryArchiveGrid(
                                     .build(),
                                 contentDescription = "Foto recap ${date.dayOfMonth} ${formatShortMonth(date)}",
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                onLoading = {
+                                    isImageLoading = true
+                                    isImageError = false
+                                },
+                                onSuccess = {
+                                    isImageLoading = false
+                                    isImageError = false
+                                },
+                                onError = {
+                                    isImageLoading = false
+                                    isImageError = true
+                                }
                             )
+
+                            if (isImageLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = RayoTerracotta.copy(alpha = 0.7f)
+                                )
+                            } else if (isImageError) {
+                                Icon(
+                                    imageVector = Icons.Default.BrokenImage,
+                                    contentDescription = "Gagal memuat foto",
+                                    tint = RayoTaupe.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
                         } else {
                             Box(
                                 modifier = Modifier
@@ -1232,8 +1487,16 @@ private fun DiaryArchiveGrid(
                                     .background(
                                         if (index % 2 == 0) RayoTerracotta.copy(alpha = 0.72f)
                                         else RayoMustard.copy(alpha = 0.65f)
-                                    )
-                            )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudSync,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
                         }
 
                         if (showBadge) {
@@ -1553,7 +1816,6 @@ private fun RecapVideoModal(
                     val res = RecapVideoExporter.exportSlideshowMp4(
                         context = context,
                         photos = photos,
-                        periodTitle = periodTitle,
                         onProgress = { exportProgress = it }
                     )
                     isExporting = false
@@ -1581,7 +1843,7 @@ private fun RecapVideoModal(
 
     LaunchedEffect(isPlaying, currentIndex, photos) {
         if (isPlaying && photos.size > 1) {
-            delay(1400L)
+            delay(PreviewSlideDuration)
             currentIndex = (currentIndex + 1) % photos.size
         }
     }
@@ -1610,7 +1872,6 @@ private fun RecapVideoModal(
                 val exported = RecapVideoExporter.exportSlideshowMp4(
                     context = context,
                     photos = photos,
-                    periodTitle = periodTitle,
                     onProgress = { exportProgress = it }
                 )
                 isExporting = false
@@ -1739,9 +2000,10 @@ private fun RecapVideoModal(
                         .background(RayoCardIvory)
                         .border(1.dp, RayoCardBorder, RoundedCornerShape(28.dp))
                 ) {
+                    // Pindah foto dengan cut langsung (tanpa fade) seperti Locket
                     AnimatedContent(
                         targetState = currentIndex,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                         label = "recap_slide_transition"
                     ) { targetIdx ->
                         val slidePhoto = photos.getOrElse(targetIdx) { currentPhoto }
@@ -1760,7 +2022,7 @@ private fun RecapVideoModal(
                                 AsyncImage(
                                     model = ImageRequest.Builder(LocalContext.current)
                                         .data(slidePhoto.imageUrl)
-                                        .crossfade(true)
+                                        .crossfade(false)
                                         .build(),
                                     contentDescription = "Slide ${targetIdx + 1}",
                                     modifier = Modifier.fillMaxSize(),
@@ -1863,19 +2125,18 @@ private fun RecapVideoModal(
                         )
                     }
 
-                    // Date pill at bottom-left (using app ivory + espresso palette)
+                    // Date pill at bottom-left: transparan gelap + teks putih (seperti badge Locket)
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(14.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(RayoCardIvory.copy(alpha = 0.94f))
-                            .border(1.dp, RayoCardBorder, RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.45f))
                             .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = currentDateLabel,
-                            color = RayoEspresso,
+                            color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )

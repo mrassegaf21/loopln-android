@@ -29,17 +29,23 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.loopln.app.data.WishItem
 import com.loopln.app.data.WishlistRepository
+import kotlinx.coroutines.launch
 
 private val RayoBaseCream = Color(0xFFF6EFE2)
 private val RayoCardIvory = Color(0xFFFCF7EE)
@@ -327,17 +334,26 @@ private fun WishlistItemCard(
 @Composable
 fun WishlistScreen() {
     val all by WishlistRepository.items.collectAsState()
+    val isLoading by WishlistRepository.isLoading.collectAsState()
+    val errorMessage by WishlistRepository.errorMessage.collectAsState()
     val fontFamily = LocalTextStyle.current.fontFamily
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<WishItem?>(null) }
     var showForm by remember { mutableStateOf(false) }
-    val list = all.sortedBy { it.done }
+    var isSaving by remember { mutableStateOf(false) }
+    val list = all.sortedWith(compareBy<WishItem> { it.done }.thenBy { it.createdAt })
+
+    LaunchedEffect(Unit) {
+        WishlistRepository.startObserving()
+    }
 
     if (showForm) {
         val w = editing
         var title by remember(w) { mutableStateOf(w?.title ?: "") }
         var note by remember(w) { mutableStateOf(w?.note ?: "") }
         AlertDialog(
-            onDismissRequest = { showForm = false },
+            onDismissRequest = { if (!isSaving) showForm = false },
             containerColor = RayoCardIvory,
             titleContentColor = RayoEspresso,
             title = {
@@ -367,24 +383,39 @@ fun WishlistScreen() {
             },
             confirmButton = {
                 TextButton(
-                    enabled = title.isNotBlank(),
+                    enabled = title.isNotBlank() && !isSaving,
                     onClick = {
-                        WishlistRepository.save(
-                            (w ?: WishItem(title = "")).copy(title = title.trim(), note = note.trim())
-                        )
-                        showForm = false
+                        isSaving = true
+                        scope.launch {
+                            val itemToSave = (w ?: WishItem(title = "")).copy(
+                                title = title.trim(),
+                                note = note.trim()
+                            )
+                            val result = WishlistRepository.save(itemToSave)
+                            isSaving = false
+                            result.onSuccess {
+                                showForm = false
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar(
+                                    err.localizedMessage ?: "Gagal menyimpan wishlist"
+                                )
+                            }
+                        }
                     }
                 ) {
                     Text(
-                        text = "Simpan",
-                        color = if (title.isNotBlank()) RayoTerracotta else RayoTaupe,
+                        text = if (isSaving) "Menyimpan..." else "Simpan",
+                        color = if (title.isNotBlank() && !isSaving) RayoTerracotta else RayoTaupe,
                         fontWeight = FontWeight.Medium,
                         fontFamily = fontFamily
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showForm = false }) {
+                TextButton(
+                    enabled = !isSaving,
+                    onClick = { showForm = false }
+                ) {
                     Text(
                         "Batal",
                         color = RayoTaupe,
@@ -396,95 +427,179 @@ fun WishlistScreen() {
         )
     }
 
-    LazyColumn(
+    Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(RayoBaseCream)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 140.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item { WishlistBanner(fontFamily = fontFamily) }
+            .imePadding(),
+        containerColor = RayoBaseCream,
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 140.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item { WishlistBanner(fontFamily = fontFamily) }
 
-        item {
-            Button(
-                onClick = { editing = null; showForm = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(50),
-                elevation = ButtonDefaults.buttonElevation(
-                    defaultElevation = 0.dp,
-                    pressedElevation = 0.dp,
-                    focusedElevation = 0.dp,
-                    hoveredElevation = 0.dp
-                ),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RayoTerracotta,
-                    contentColor = Color.White
-                )
-            ) {
-                Icon(
-                    Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Tambah wishlist",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = fontFamily
-                )
+            errorMessage?.let { err ->
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(RayoBlushPink.copy(alpha = 0.35f))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = err,
+                            color = RayoEspresso,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                WishlistRepository.startObserving(forceRestart = true)
+                            }
+                        ) {
+                            Text(
+                                text = "Coba lagi",
+                                color = RayoTerracotta,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                }
             }
-        }
 
-        if (list.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(RayoCardIvory)
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Favorite,
-                        contentDescription = null,
-                        tint = RayoTerracotta,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Text(
-                        text = "Belum ada wishlist.",
-                        color = RayoEspresso,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
+            if (isLoading && list.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(RayoCardIvory)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = RayoTerracotta,
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            text = "Memuat wishlist...",
+                            color = RayoTaupe,
+                            fontSize = 14.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+            } else if (list.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(RayoCardIvory)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = RayoTerracotta,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Text(
+                            text = "Belum ada wishlist.",
+                            color = RayoEspresso,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = fontFamily,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Tambahkan ide tempat atau aktivitas seru bareng teman.",
+                            color = RayoTaupe,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                items(list, key = { it.id }) { w ->
+                    WishlistItemCard(
+                        item = w,
                         fontFamily = fontFamily,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = "Tambahkan ide tempat atau aktivitas seru bareng teman.",
-                        color = RayoTaupe,
-                        fontSize = 13.sp,
-                        fontFamily = fontFamily,
-                        textAlign = TextAlign.Center
+                        onToggleDone = {
+                            scope.launch {
+                                WishlistRepository.save(w.copy(done = !w.done)).onFailure { err ->
+                                    snackbarHostState.showSnackbar(
+                                        err.localizedMessage ?: "Gagal memperbarui wishlist"
+                                    )
+                                }
+                            }
+                        },
+                        onEdit = { editing = w; showForm = true },
+                        onDelete = {
+                            scope.launch {
+                                WishlistRepository.delete(w.id).onFailure { err ->
+                                    snackbarHostState.showSnackbar(
+                                        err.localizedMessage ?: "Gagal menghapus wishlist"
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
             }
-        } else {
-            items(list, key = { it.id }) { w ->
-                WishlistItemCard(
-                    item = w,
-                    fontFamily = fontFamily,
-                    onToggleDone = { WishlistRepository.save(w.copy(done = !w.done)) },
-                    onEdit = { editing = w; showForm = true },
-                    onDelete = { WishlistRepository.delete(w.id) }
-                )
+
+            if (!(isLoading && list.isEmpty())) {
+                item {
+                    Button(
+                        onClick = { editing = null; showForm = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(50),
+                        elevation = ButtonDefaults.buttonElevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 0.dp,
+                            focusedElevation = 0.dp,
+                            hoveredElevation = 0.dp
+                        ),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = RayoTerracotta,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Tambah wishlist",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
             }
         }
     }

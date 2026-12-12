@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,10 +76,13 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.navigation.NavController
 import com.loopln.app.R
 import com.loopln.app.data.SpinStore
+import com.loopln.app.data.SpinWheelRepository
 import com.loopln.app.data.WishlistRepository
 import com.loopln.app.navigation.Route
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -196,8 +200,17 @@ fun RandomPickerScreen(navController: NavController) {
     val ctx = LocalContext.current
     val store = remember { SpinStore(ctx.applicationContext) }
     val fontFamily = LocalTextStyle.current.fontFamily
+
+    val remoteState by SpinWheelRepository.state.collectAsState()
+    val hasRemoteState by SpinWheelRepository.hasRemoteState.collectAsState()
+    val spinError by SpinWheelRepository.errorMessage.collectAsState()
+
     var text by remember { mutableStateOf(store.text) }
     var results by remember { mutableStateOf(store.results) }
+    var syncError by remember { mutableStateOf<String?>(null) }
+    var isEditingLocally by remember { mutableStateOf(false) }
+    var textSyncJob by remember { mutableStateOf<Job?>(null) }
+
     val wishes by WishlistRepository.items.collectAsState()
     val items = remember(text) { text.lines().map { it.trim() }.filter { it.isNotEmpty() } }
     val rotation = remember { Animatable(0f) }
@@ -206,9 +219,51 @@ fun RandomPickerScreen(navController: NavController) {
     var winner by remember { mutableStateOf<String?>(null) }
     val fieldBringIntoView = remember { BringIntoViewRequester() }
 
-    fun setText(v: String) {
-        text = v
-        store.text = v
+    LaunchedEffect(Unit) {
+        WishlistRepository.startObserving()
+        SpinWheelRepository.startObserving()
+        SpinWheelRepository.migrateLocalIfNeeded(store)
+    }
+
+    LaunchedEffect(hasRemoteState, remoteState) {
+        if (hasRemoteState && !isEditingLocally) {
+            text = remoteState.optionsText
+            results = remoteState.results
+            store.text = remoteState.optionsText
+            store.results = remoteState.results
+        }
+    }
+
+    fun persistCloud(nextText: String, nextResults: List<String>) {
+        scope.launch {
+            SpinWheelRepository.save(nextText, nextResults).onSuccess {
+                syncError = null
+            }.onFailure { err ->
+                syncError = err.localizedMessage ?: "Gagal menyinkronkan Spin Wheel"
+            }
+        }
+    }
+
+    fun setText(v: String, immediate: Boolean = false) {
+        val limited = v.take(2000)
+        text = limited
+        store.text = limited
+        textSyncJob?.cancel()
+        if (immediate) {
+            isEditingLocally = false
+            persistCloud(limited, results)
+        } else {
+            isEditingLocally = true
+            textSyncJob = scope.launch {
+                delay(550.milliseconds)
+                SpinWheelRepository.save(limited, results).onSuccess {
+                    syncError = null
+                }.onFailure { err ->
+                    syncError = err.localizedMessage ?: "Gagal menyinkronkan pilihan"
+                }
+                isEditingLocally = false
+            }
+        }
     }
 
     fun spin() {
@@ -220,8 +275,10 @@ fun RandomPickerScreen(navController: NavController) {
             rotation.animateTo(target, tween(4000, easing = FastOutSlowInEasing))
             val result = items[wheelWinnerIndex(rotation.value, items.size)]
             winner = result
-            results = listOf(result) + results
-            store.results = results
+            val nextResults = (listOf(result) + results).take(50)
+            results = nextResults
+            store.results = nextResults
+            persistCloud(text, nextResults)
             spinning = false
         }
     }
@@ -237,6 +294,43 @@ fun RandomPickerScreen(navController: NavController) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { SpinBanner(fontFamily = fontFamily) }
+
+        val activeError = syncError ?: spinError
+        if (activeError != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(RayoBlushPink.copy(alpha = 0.35f))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = activeError,
+                        color = RayoEspresso,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            syncError = null
+                            SpinWheelRepository.startObserving(forceRestart = true)
+                            persistCloud(text, results)
+                        }
+                    ) {
+                        Text(
+                            text = "Coba lagi",
+                            color = RayoTerracotta,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+            }
+        }
 
         item {
             Box(
@@ -435,7 +529,9 @@ fun RandomPickerScreen(navController: NavController) {
                     containerColor = RayoMustard,
                     contentColor = RayoEspresso
                 ) {
-                    if (wishes.isNotEmpty()) setText(wishes.joinToString("\n") { it.title })
+                    if (wishes.isNotEmpty()) {
+                        setText(wishes.joinToString("\n") { it.title }, immediate = true)
+                    }
                 }
             }
         }
@@ -499,7 +595,13 @@ fun RandomPickerScreen(navController: NavController) {
                 }
             }
             item {
-                TextButton(onClick = { results = emptyList(); store.results = emptyList() }) {
+                TextButton(
+                    onClick = {
+                        results = emptyList()
+                        store.results = emptyList()
+                        persistCloud(text, emptyList())
+                    }
+                ) {
                     Text(
                         text = "Hapus riwayat",
                         color = RayoTerracotta,
