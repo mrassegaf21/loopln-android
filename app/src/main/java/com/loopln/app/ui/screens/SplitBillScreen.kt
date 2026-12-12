@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -62,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import com.loopln.app.data.BillFolder
 import com.loopln.app.data.BillState
 import com.loopln.app.data.Payer
+import com.loopln.app.data.SplitBillRepository
 import com.loopln.app.data.SplitBillStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -558,10 +561,15 @@ fun SplitBillScreen() {
     val ctx = LocalContext.current
     val store = remember { SplitBillStore(ctx.applicationContext) }
     val fontFamily = LocalTextStyle.current.fontFamily
+    val scope = rememberCoroutineScope()
 
-    var billState by remember { mutableStateOf(store.load()) }
+    val folders by SplitBillRepository.folders.collectAsState()
+    val isLoading by SplitBillRepository.isLoading.collectAsState()
+    val errorMessage by SplitBillRepository.errorMessage.collectAsState()
+
     var screen by remember { mutableStateOf(SplitSubScreen.HUB) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     var itemTitle by remember { mutableStateOf("") }
     var totalPriceText by remember { mutableStateOf("") }
@@ -574,8 +582,19 @@ fun SplitBillScreen() {
     var manualPeopleCountText by remember { mutableStateOf("") }
     val manualInputs = remember { mutableStateListOf<ManualPersonInput>() }
 
-    var expandedFolderId by remember(billState.folders) {
-        mutableStateOf(billState.folders.firstOrNull()?.id)
+    var expandedFolderId by remember(folders) {
+        mutableStateOf(folders.firstOrNull()?.id)
+    }
+
+    LaunchedEffect(Unit) {
+        SplitBillRepository.startObserving()
+        SplitBillRepository.migrateLocalFoldersIfNeeded(store)
+    }
+
+    LaunchedEffect(folders, isLoading, errorMessage) {
+        if (!isLoading && errorMessage == null) {
+            store.save(BillState(folders = folders))
+        }
     }
 
     LaunchedEffect(toastMessage) {
@@ -583,11 +602,6 @@ fun SplitBillScreen() {
             delay(1800)
             toastMessage = null
         }
-    }
-
-    fun persist(nextState: BillState) {
-        billState = nextState
-        store.save(nextState)
     }
 
     fun syncManualSlots(rawCount: String) {
@@ -615,8 +629,10 @@ fun SplitBillScreen() {
     }
 
     BackHandler(enabled = screen != SplitSubScreen.HUB) {
-        resetForm()
-        screen = SplitSubScreen.HUB
+        if (!isSaving) {
+            resetForm()
+            screen = SplitSubScreen.HUB
+        }
     }
 
     fun addEqualParticipant() {
@@ -629,6 +645,7 @@ fun SplitBillScreen() {
     }
 
     fun saveEqualFolder() {
+        if (isSaving) return
         val total = parseAmount(totalPriceText)
         val typedCount = peopleCountText.filter { it.isDigit() }.toIntOrNull() ?: 0
         val count = when {
@@ -659,21 +676,30 @@ fun SplitBillScreen() {
         }
 
         val newFolder = BillFolder(
-            id = System.currentTimeMillis().toString(),
+            id = "",
             title = itemTitle.trim(),
             modeLabel = "Bagi Rata",
             totalAmount = total,
             payers = payers
         )
 
-        persist(billState.copy(folders = listOf(newFolder) + billState.folders))
-        expandedFolderId = newFolder.id
-        resetForm()
-        screen = SplitSubScreen.HUB
-        toastMessage = "Folder ditambahkan"
+        isSaving = true
+        scope.launch {
+            val result = SplitBillRepository.save(newFolder)
+            isSaving = false
+            result.onSuccess { saved ->
+                expandedFolderId = saved.id
+                resetForm()
+                screen = SplitSubScreen.HUB
+                toastMessage = "Folder ditambahkan"
+            }.onFailure { err ->
+                errorMsg = err.localizedMessage ?: "Gagal menyimpan folder ke database"
+            }
+        }
     }
 
     fun saveManualFolder() {
+        if (isSaving) return
         val count = manualPeopleCountText.toIntOrNull() ?: manualInputs.size
         if (itemTitle.isBlank()) {
             errorMsg = "Nama item wajib diisi"
@@ -697,36 +723,44 @@ fun SplitBillScreen() {
         val finalTotal = if (enteredTotal > 0L) enteredTotal else sumPayers
 
         val newFolder = BillFolder(
-            id = System.currentTimeMillis().toString(),
+            id = "",
             title = itemTitle.trim(),
             modeLabel = "Manual",
             totalAmount = finalTotal,
             payers = payers
         )
 
-        persist(billState.copy(folders = listOf(newFolder) + billState.folders))
-        expandedFolderId = newFolder.id
-        resetForm()
-        screen = SplitSubScreen.HUB
-        toastMessage = "Folder ditambahkan"
-    }
-
-    fun togglePaid(folderId: String, payerIndex: Int) {
-        val updatedFolders = billState.folders.map { folder ->
-            if (folder.id != folderId) folder
-            else {
-                val updatedPayers = folder.payers.mapIndexed { idx, p ->
-                    if (idx == payerIndex) p.copy(paid = !p.paid) else p
-                }
-                folder.copy(payers = updatedPayers)
+        isSaving = true
+        scope.launch {
+            val result = SplitBillRepository.save(newFolder)
+            isSaving = false
+            result.onSuccess { saved ->
+                expandedFolderId = saved.id
+                resetForm()
+                screen = SplitSubScreen.HUB
+                toastMessage = "Folder ditambahkan"
+            }.onFailure { err ->
+                errorMsg = err.localizedMessage ?: "Gagal menyimpan folder ke database"
             }
         }
-        persist(billState.copy(folders = updatedFolders))
+    }
+
+    fun togglePaid(folder: BillFolder, payerIndex: Int) {
+        scope.launch {
+            SplitBillRepository.togglePaid(folder, payerIndex).onFailure { err ->
+                toastMessage = err.localizedMessage ?: "Gagal memperbarui status bayar"
+            }
+        }
     }
 
     fun deleteFolder(folderId: String) {
-        persist(billState.copy(folders = billState.folders.filterNot { it.id == folderId }))
-        toastMessage = "Folder dihapus"
+        scope.launch {
+            SplitBillRepository.delete(folderId).onSuccess {
+                toastMessage = "Folder dihapus"
+            }.onFailure { err ->
+                toastMessage = err.localizedMessage ?: "Gagal menghapus folder"
+            }
+        }
     }
 
     Box(
@@ -818,7 +852,7 @@ fun SplitBillScreen() {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "Folder Tagihan (${billState.folders.size})",
+                                    text = "Folder Tagihan (${folders.size})",
                                     color = RayoEspresso,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Medium,
@@ -833,7 +867,65 @@ fun SplitBillScreen() {
                             }
                         }
 
-                        if (billState.folders.isEmpty()) {
+                        errorMessage?.let { err ->
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(RayoBlushPink.copy(alpha = 0.35f))
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = err,
+                                        color = RayoEspresso,
+                                        fontSize = 13.sp,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            SplitBillRepository.startObserving(forceRestart = true)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Coba lagi",
+                                            color = RayoTerracotta,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = fontFamily
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isLoading && folders.isEmpty()) {
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(28.dp))
+                                        .background(RayoCardIvory)
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = RayoTerracotta,
+                                        modifier = Modifier.size(28.dp),
+                                        strokeWidth = 2.5.dp
+                                    )
+                                    Text(
+                                        text = "Memuat folder tagihan...",
+                                        color = RayoTaupe,
+                                        fontSize = 14.sp,
+                                        fontFamily = fontFamily
+                                    )
+                                }
+                            }
+                        } else if (folders.isEmpty()) {
                             item {
                                 val emptyShape = RoundedCornerShape(28.dp)
                                 Column(
@@ -869,7 +961,7 @@ fun SplitBillScreen() {
                                 }
                             }
                         } else {
-                            items(billState.folders, key = { it.id }) { folder ->
+                            items(folders, key = { it.id }) { folder ->
                                 FolderCard(
                                     folder = folder,
                                     expanded = expandedFolderId == folder.id,
@@ -877,7 +969,7 @@ fun SplitBillScreen() {
                                     onToggleExpand = {
                                         expandedFolderId = if (expandedFolderId == folder.id) null else folder.id
                                     },
-                                    onTogglePaid = { idx -> togglePaid(folder.id, idx) },
+                                    onTogglePaid = { idx -> togglePaid(folder, idx) },
                                     onDeleteFolder = { deleteFolder(folder.id) }
                                 )
                             }
@@ -1017,6 +1109,7 @@ fun SplitBillScreen() {
                                 }
 
                                 Button(
+                                    enabled = !isSaving,
                                     onClick = { saveEqualFolder() },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1034,7 +1127,7 @@ fun SplitBillScreen() {
                                     )
                                 ) {
                                     Text(
-                                        text = "Simpan ke Folder",
+                                        text = if (isSaving) "Menyimpan..." else "Simpan ke Folder",
                                         color = Color.White,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium,
@@ -1186,6 +1279,7 @@ fun SplitBillScreen() {
                                 }
 
                                 Button(
+                                    enabled = !isSaving,
                                     onClick = { saveManualFolder() },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1203,7 +1297,7 @@ fun SplitBillScreen() {
                                     )
                                 ) {
                                     Text(
-                                        text = "Simpan ke Folder",
+                                        text = if (isSaving) "Menyimpan..." else "Simpan ke Folder",
                                         color = Color.White,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium,

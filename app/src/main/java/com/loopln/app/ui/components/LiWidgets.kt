@@ -49,7 +49,6 @@ fun LiCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
     )
 }
 
-/** lime = tombol aksen Lime (teks hitam). Default = Royal (teks putih). */
 @Composable
 fun LiButton(
     text: String,

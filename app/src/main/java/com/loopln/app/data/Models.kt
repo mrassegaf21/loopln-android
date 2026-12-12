@@ -12,17 +12,19 @@ import java.util.TimeZone
 data class Hangout(
     val id: String = "",
     val groupId: String = "grup1",
-    val title: String,
-    val dateMillis: Long,
+    val authorUid: String = "",
+    val title: String = "",
+    val dateMillis: Long = 0L,
     val time: String = "",
     val location: String = "",
-    val participantIds: List<String> = emptyList()
+    val participantIds: List<String> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 data class Place(
     val id: String = "",
     val groupId: String = "grup1",
-    val name: String,
+    val name: String = "",
     val location: String = "",
     val note: String = "",
     val visited: Boolean = false,
@@ -32,9 +34,20 @@ data class Place(
 data class WishItem(
     val id: String = "",
     val groupId: String = "grup1",
-    val title: String,
+    val authorUid: String = "",
+    val title: String = "",
     val note: String = "",
-    val done: Boolean = false
+    val done: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class SpinWheelState(
+    val id: String = "state",
+    val groupId: String = "grup1",
+    val updatedByUid: String = "",
+    val optionsText: String = "Kafe\nBioskop\nTaman\nKaraoke",
+    val results: List<String> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 data class DiaryPhoto(

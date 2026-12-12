@@ -49,9 +49,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.loopln.app.data.ActivityRepository
 import com.loopln.app.data.DiaryRepository
 import com.loopln.app.data.FirebaseClient
 import com.loopln.app.data.ProfileStore
+import com.loopln.app.data.SpinWheelRepository
+import com.loopln.app.data.SplitBillRepository
+import com.loopln.app.data.WishlistRepository
 import com.loopln.app.ui.screens.HangoutPlannerScreen
 import com.loopln.app.ui.screens.HomeScreen
 import com.loopln.app.ui.screens.NameScreen
@@ -95,6 +99,10 @@ fun LooplnApp() {
     LaunchedEffect(Unit) {
         val authResult = FirebaseClient.ensureAnonymousAuth()
         if (authResult.isSuccess) {
+            ActivityRepository.startObserving()
+            WishlistRepository.startObserving()
+            SplitBillRepository.startObserving()
+            SpinWheelRepository.startObserving()
             DiaryRepository.syncPendingLocalPhotos(
                 context = context.applicationContext,
                 authorName = profile.name.value
