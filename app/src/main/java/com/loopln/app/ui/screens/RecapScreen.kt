@@ -480,7 +480,6 @@ fun RecapContent(
 
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     VideoRecapCard(
-                        selectedMonth = selectedMonth,
                         selectedPeriod = videoPeriod,
                         periodTitle = periodTitle,
                         periodPhotos = periodPhotos,
@@ -1590,7 +1589,6 @@ private fun DiaryArchiveGridCell(
 
 @Composable
 private fun VideoRecapCard(
-    selectedMonth: YearMonth,
     selectedPeriod: RecapVideoPeriod,
     periodTitle: String,
     periodPhotos: List<DiaryPhoto>,
@@ -1598,8 +1596,7 @@ private fun VideoRecapCard(
     onCreateVideo: () -> Unit
 ) {
     val isReady = periodPhotos.size >= MIN_VIDEO_PHOTOS
-    val monthChipLabel = "Bulan (${formatShortMonth(selectedMonth.atDay(1))} ${selectedMonth.year})"
-    val yearChipLabel = "1 Tahun (${selectedMonth.year})"
+    val missingPhotos = (MIN_VIDEO_PHOTOS - periodPhotos.size).coerceAtLeast(0)
     val progress = (periodPhotos.size.toFloat() / MIN_VIDEO_PHOTOS.toFloat()).coerceIn(0f, 1f)
 
     Column(
@@ -1651,27 +1648,6 @@ private fun VideoRecapCard(
                     fontSize = 12.sp
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (isReady) RayoMustard.copy(alpha = 0.25f) else RayoBaseCream
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isReady) RayoMustard else RayoCardBorder,
-                        shape = RoundedCornerShape(50)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = "${periodPhotos.size} foto",
-                    color = RayoEspresso,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
 
         Row(
@@ -1684,13 +1660,13 @@ private fun VideoRecapCard(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             PeriodSelectorChip(
-                label = monthChipLabel,
+                label = "Bulan ini",
                 selected = selectedPeriod == RecapVideoPeriod.MONTH,
                 onClick = { onSelectPeriod(RecapVideoPeriod.MONTH) },
                 modifier = Modifier.weight(1f)
             )
             PeriodSelectorChip(
-                label = yearChipLabel,
+                label = "1 Tahun",
                 selected = selectedPeriod == RecapVideoPeriod.YEAR,
                 onClick = { onSelectPeriod(RecapVideoPeriod.YEAR) },
                 modifier = Modifier.weight(1f)
@@ -1699,7 +1675,8 @@ private fun VideoRecapCard(
 
         if (periodPhotos.isNotEmpty()) {
             val context = LocalContext.current
-            val previewThumbs = remember(periodPhotos) { periodPhotos.take(5) }
+            val previewThumbs = remember(periodPhotos) { periodPhotos.take(4) }
+            val remainingThumbs = periodPhotos.size - previewThumbs.size
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1735,13 +1712,30 @@ private fun VideoRecapCard(
                             }
                         }
                     }
+                    if (remainingThumbs > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, RayoCardIvory, CircleShape)
+                                .background(RayoBaseCream),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+$remainingThumbs",
+                                color = RayoTerracotta,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
 
                 Text(
                     text = if (isReady) {
-                        "$periodTitle • Siap jadi slideshow"
+                        "${periodPhotos.size} foto • Siap jadi slideshow"
                     } else {
-                        "Minimal 5 foto (kurang ${MIN_VIDEO_PHOTOS - periodPhotos.size} lagi)"
+                        "${periodPhotos.size}/$MIN_VIDEO_PHOTOS foto • Butuh $missingPhotos lagi"
                     },
                     color = if (isReady) RayoEspresso else RayoTaupe,
                     fontSize = 12.sp,
@@ -1773,15 +1767,14 @@ private fun VideoRecapCard(
 
         Box(
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .widthIn(max = 320.dp)
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 52.dp)
                 .clip(RoundedCornerShape(50))
-                .background(if (isReady) RayoTerracotta else RayoBaseCream)
-                .then(
-                    if (isReady) Modifier
-                    else Modifier.border(1.dp, RayoCardBorder, RoundedCornerShape(50))
+                .background(if (isReady) RayoTerracotta else RayoTerracotta.copy(alpha = 0.08f))
+                .border(
+                    width = 1.dp,
+                    color = if (isReady) RayoTerracotta else RayoTerracotta.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(50)
                 )
                 .clickable(enabled = isReady, role = Role.Button) { onCreateVideo() }
                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -1794,12 +1787,12 @@ private fun VideoRecapCard(
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = null,
-                    tint = if (isReady) Color.White else RayoTaupe,
+                    tint = if (isReady) Color.White else RayoTerracotta.copy(alpha = 0.65f),
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = if (isReady) "Buat Video Recap" else "Minimal 5 Foto (${periodPhotos.size}/5)",
-                    color = if (isReady) Color.White else RayoTaupe,
+                    text = if (isReady) "Buat Video Recap" else "Butuh $missingPhotos foto lagi",
+                    color = if (isReady) Color.White else RayoTerracotta.copy(alpha = 0.75f),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -2644,7 +2637,6 @@ private fun VideoRecapCardStatesPreview() {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             VideoRecapCard(
-                selectedMonth = sampleMonth,
                 selectedPeriod = RecapVideoPeriod.MONTH,
                 periodTitle = "Desember 2026",
                 periodPhotos = threePhotos,
@@ -2652,7 +2644,6 @@ private fun VideoRecapCardStatesPreview() {
                 onCreateVideo = {}
             )
             VideoRecapCard(
-                selectedMonth = sampleMonth,
                 selectedPeriod = RecapVideoPeriod.YEAR,
                 periodTitle = "Tahun 2026",
                 periodPhotos = fivePhotos,
