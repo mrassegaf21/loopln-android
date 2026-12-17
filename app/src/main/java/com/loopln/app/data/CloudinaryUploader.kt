@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -16,6 +17,7 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -61,31 +63,40 @@ object CloudinaryUploader {
             .post(requestBody)
             .build()
 
-        client.newCall(request).execute().use { response ->
-            val rawBody = response.body?.string().orEmpty()
-            val json = runCatching { JSONObject(rawBody) }.getOrNull()
+        var lastNetworkError: IOException? = null
+        for (attempt in 1..2) {
+            try {
+                client.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string().orEmpty()
+                    val json = runCatching { JSONObject(rawBody) }.getOrNull()
 
-            if (!response.isSuccessful) {
-                val apiError = json?.optJSONObject("error")?.optString("message")
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "HTTP ${response.code}"
-                error("Cloudinary upload gagal: $apiError")
+                    if (!response.isSuccessful) {
+                        val apiError = json?.optJSONObject("error")?.optString("message")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "HTTP ${response.code}"
+                        error("Cloudinary upload gagal: $apiError")
+                    }
+
+                    val secureUrl = json?.optString("secure_url")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: json?.optString("url")
+                            ?.takeIf { it.isNotBlank() }
+                            ?.replaceFirst("http://", "https://")
+                        ?: error("Cloudinary tidak mengembalikan URL foto")
+
+                    val publicId = json?.optString("public_id").orEmpty()
+
+                    return@withContext CloudinaryUploadResult(
+                        secureUrl = secureUrl,
+                        publicId = publicId
+                    )
+                }
+            } catch (e: IOException) {
+                lastNetworkError = e
+                if (attempt == 1) delay(1000)
             }
-
-            val secureUrl = json?.optString("secure_url")
-                ?.takeIf { it.isNotBlank() }
-                ?: json?.optString("url")
-                    ?.takeIf { it.isNotBlank() }
-                    ?.replaceFirst("http://", "https://")
-                ?: error("Cloudinary tidak mengembalikan URL foto")
-
-            val publicId = json?.optString("public_id").orEmpty()
-
-            CloudinaryUploadResult(
-                secureUrl = secureUrl,
-                publicId = publicId
-            )
         }
+        throw lastNetworkError ?: IOException("Upload foto gagal karena masalah jaringan")
     }
 
     private fun buildOptimizedImageBody(

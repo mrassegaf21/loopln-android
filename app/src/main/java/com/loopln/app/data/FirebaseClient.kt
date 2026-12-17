@@ -10,8 +10,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 
 object FirebaseClient {
-    const val DEFAULT_GROUP_ID = "grup1"
-
     val auth get() = Firebase.auth
     val firestore: FirebaseFirestore get() = Firebase.firestore
 

@@ -102,7 +102,7 @@ object DiaryRepository {
     private fun deterministicPhotoId(authorUid: String, fileName: String): String =
         UUID.nameUUIDFromBytes("$authorUid:$fileName".toByteArray(Charsets.UTF_8)).toString()
 
-    fun observePhotos(groupId: String = FirebaseClient.DEFAULT_GROUP_ID): Flow<Result<List<DiaryPhoto>>> =
+    fun observePhotos(groupId: String = ""): Flow<Result<List<DiaryPhoto>>> =
         callbackFlow {
             val authResult = FirebaseClient.ensureAnonymousAuth()
             if (authResult.isFailure) {
@@ -113,7 +113,8 @@ object DiaryRepository {
                 return@callbackFlow
             }
 
-            val registration = diaryCollection(groupId)
+            val effectiveGroupId = groupId.ifBlank { authResult.getOrThrow().uid }
+            val registration = diaryCollection(effectiveGroupId)
                 .orderBy("createdAt", Query.Direction.ASCENDING)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
@@ -145,7 +146,7 @@ object DiaryRepository {
     suspend fun uploadPhoto(
         file: File,
         authorName: String,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID,
+        groupId: String = "",
         caption: String = "",
         context: Context? = null,
         statusMessage: String = "Mengunggah foto terbaru ke Recap..."
@@ -183,11 +184,12 @@ object DiaryRepository {
             mutexForFile(fileName).withLock {
                 runCatching {
                     val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+                    val effectiveGroupId = groupId.ifBlank { user.uid }
 
                     if (appContext != null && isFileSynced(appContext, fileName)) {
                         val existingId = getPhotoIdForFile(appContext, fileName)
                         if (!existingId.isNullOrBlank()) {
-                            val existingSnap = diaryCollection(groupId).document(existingId).get().await()
+                            val existingSnap = diaryCollection(effectiveGroupId).document(existingId).get().await()
                             existingSnap.toObject(DiaryPhoto::class.java)?.let { existingPhoto ->
                                 return@runCatching if (existingPhoto.id.isBlank()) {
                                     existingPhoto.copy(id = existingSnap.id)
@@ -199,7 +201,7 @@ object DiaryRepository {
                     }
 
                     val photoId = deterministicPhotoId(user.uid, fileName)
-                    val deterministicSnap = diaryCollection(groupId).document(photoId).get().await()
+                    val deterministicSnap = diaryCollection(effectiveGroupId).document(photoId).get().await()
                     if (deterministicSnap.exists()) {
                         val existingPhoto = deterministicSnap.toObject(DiaryPhoto::class.java)?.let { item ->
                             if (item.id.isBlank()) item.copy(id = deterministicSnap.id) else item
@@ -220,7 +222,7 @@ object DiaryRepository {
 
                     val photo = DiaryPhoto(
                         id = photoId,
-                        groupId = groupId,
+                        groupId = effectiveGroupId,
                         authorUid = user.uid,
                         authorName = authorName.trim().ifBlank { "Teman" }.take(50),
                         imageUrl = cloudinaryResult.secureUrl,
@@ -230,7 +232,7 @@ object DiaryRepository {
                         dateKey = dateKey
                     )
 
-                    diaryCollection(groupId).document(photoId).set(photo).await()
+                    diaryCollection(effectiveGroupId).document(photoId).set(photo).await()
                     appContext?.let { markFileSynced(it, fileName, photoId) }
                     photo
                 }
@@ -243,7 +245,7 @@ object DiaryRepository {
     suspend fun syncPendingLocalPhotos(
         context: Context,
         authorName: String,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ) {
         syncMutex.withLock {
             withContext(Dispatchers.IO) {
@@ -279,8 +281,9 @@ object DiaryRepository {
                     return@withContext
                 }
 
+                val effectiveGroupId = groupId.ifBlank { user.uid }
                 val existingDocsByCreatedAt = runCatching {
-                    diaryCollection(groupId)
+                    diaryCollection(effectiveGroupId)
                         .whereEqualTo("authorUid", user.uid)
                         .get()
                         .await()
@@ -323,7 +326,7 @@ object DiaryRepository {
                                 val res = uploadPhotoInternal(
                                     file = file,
                                     authorName = authorName,
-                                    groupId = groupId,
+                                    groupId = effectiveGroupId,
                                     caption = "",
                                     context = appContext
                                 )
@@ -361,11 +364,12 @@ object DiaryRepository {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
-            diaryCollection(photo.groupId).document(photo.id).delete().await()
+            val effectiveGroupId = user.uid
+            diaryCollection(effectiveGroupId).document(photo.id).delete().await()
 
             if (photo.createdAt > 0L && photo.authorUid == user.uid) {
                 runCatching {
-                    val dupes = diaryCollection(photo.groupId)
+                    val dupes = diaryCollection(effectiveGroupId)
                         .whereEqualTo("createdAt", photo.createdAt)
                         .get()
                         .await()
@@ -386,7 +390,7 @@ object DiaryRepository {
     suspend fun deleteLocalAndRemotePhoto(
         context: Context,
         file: File,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val appContext = context.applicationContext
@@ -403,14 +407,15 @@ object DiaryRepository {
             }
 
             val user = FirebaseClient.ensureAnonymousAuth().getOrNull() ?: return@runCatching
+            val effectiveGroupId = groupId.ifBlank { user.uid }
             if (!mappedPhotoId.isNullOrBlank()) {
                 runCatching {
-                    diaryCollection(groupId).document(mappedPhotoId).delete().await()
+                    diaryCollection(effectiveGroupId).document(mappedPhotoId).delete().await()
                 }
             }
             if (createdAt > 0L) {
                 runCatching {
-                    val snap = diaryCollection(groupId)
+                    val snap = diaryCollection(effectiveGroupId)
                         .whereEqualTo("createdAt", createdAt)
                         .get()
                         .await()
