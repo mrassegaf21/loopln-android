@@ -12,6 +12,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +34,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -45,7 +49,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
@@ -54,7 +57,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
@@ -90,6 +92,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -106,6 +109,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.loopln.app.R
 import com.loopln.app.data.DiaryPhoto
 import com.loopln.app.data.DiaryRepository
 import com.loopln.app.data.ProfileStore
@@ -144,7 +148,7 @@ enum class RecapVideoPeriod {
 
 private const val MIN_VIDEO_PHOTOS = 5
 
-private val PreviewSlideDuration = 1200.milliseconds
+private val PreviewSlideDuration = 1000.milliseconds
 
 private val IndonesianLocale: Locale = Locale.forLanguageTag("id-ID")
 
@@ -168,6 +172,14 @@ private fun formatSlideDate(date: LocalDate): String {
     val formatter = DateTimeFormatter.ofPattern("d MMM yyyy", IndonesianLocale)
     return date.format(formatter)
 }
+
+private fun diaryThumbnailUrl(url: String, size: Int): String =
+    if (url.isBlank()) url
+    else if (url.contains("res.cloudinary.com") && url.contains("/upload/")) {
+        url.replaceFirst("/upload/", "/upload/w_$size,h_$size,c_fill,q_auto,f_auto/")
+    } else {
+        url
+    }
 
 private fun formatDayTime(millis: Long): String {
     val formatter = DateTimeFormatter.ofPattern("d MMM yyyy • HH:mm", IndonesianLocale)
@@ -314,8 +326,9 @@ fun RecapContent(
     onDeletePhoto: (DiaryPhoto) -> Unit = {},
     onFullScreenOverlayChange: (Boolean) -> Unit = {}
 ) {
+    val maxMonth = YearMonth.now()
     var viewMode by remember { mutableStateOf(initialViewMode) }
-    var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
+    var selectedMonth by remember { mutableStateOf(maxMonth) }
     var videoPeriod by remember { mutableStateOf(RecapVideoPeriod.MONTH) }
     var showMonthYearPicker by remember { mutableStateOf(false) }
     var showVideoModal by remember { mutableStateOf(false) }
@@ -352,6 +365,14 @@ fun RecapContent(
         }
     }
 
+    val gridPhotos = remember(diaryState.photos) {
+        diaryState.photos.mapIndexed { index, photo ->
+            val date = photo.localDate()
+            val showBadge = index == 0 || date != diaryState.photos[index - 1].localDate()
+            Triple(index, photo, showBadge)
+        }
+    }
+
     BackHandler(enabled = selectedPhotos != null || showVideoModal) {
         when {
             selectedPhotos != null -> selectedPhotos = null
@@ -368,16 +389,18 @@ fun RecapContent(
             .fillMaxSize()
             .background(RayoBaseCream)
     ) {
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 16.dp, bottom = 132.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 RecapBanner(
                     viewMode = viewMode,
                     onChangeMode = { viewMode = it }
@@ -385,14 +408,14 @@ fun RecapContent(
             }
 
             if (showEmptySyncCard) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     SyncingDiaryCard(message = uploadingStatus.message)
                 }
             } else if (diaryState.uploadStatus is UploadStatus.Uploading ||
                 diaryState.uploadStatus is UploadStatus.Success ||
                 diaryState.uploadStatus is UploadStatus.Error
             ) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     UploadStatusBanner(
                         uploadStatus = diaryState.uploadStatus,
                         onRetrySync = onRetrySync
@@ -401,7 +424,7 @@ fun RecapContent(
             }
 
             if (diaryState.errorMessage != null) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     DiaryErrorCard(
                         message = diaryState.errorMessage,
                         onRetry = onRetry
@@ -410,7 +433,7 @@ fun RecapContent(
             }
 
             if (diaryState.isLoading) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -437,12 +460,17 @@ fun RecapContent(
                     }
                 }
             } else if (viewMode == ArchiveViewMode.CALENDAR) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     DiaryMonthCalendarCard(
                         yearMonth = selectedMonth,
+                        maxMonth = maxMonth,
                         photosByDate = diaryState.photosByDate,
                         onPreviousMonth = { selectedMonth = selectedMonth.minusMonths(1) },
-                        onNextMonth = { selectedMonth = selectedMonth.plusMonths(1) },
+                        onNextMonth = {
+                            if (selectedMonth < maxMonth) {
+                                selectedMonth = selectedMonth.plusMonths(1)
+                            }
+                        },
                         onMonthYearClick = { showMonthYearPicker = true },
                         onDateClick = { dayPhotos ->
                             initialPageIndex = 0
@@ -451,9 +479,8 @@ fun RecapContent(
                     )
                 }
 
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     VideoRecapCard(
-                        selectedMonth = selectedMonth,
                         selectedPeriod = videoPeriod,
                         periodTitle = periodTitle,
                         periodPhotos = periodPhotos,
@@ -467,18 +494,23 @@ fun RecapContent(
                 }
 
                 if (diaryState.photos.isEmpty() && diaryState.errorMessage == null && !isUploading) {
-                    item { EmptyDiaryHintCard() }
+                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyDiaryHintCard() }
                 }
             } else {
                 if (diaryState.photos.isEmpty()) {
                     if (!isUploading && diaryState.errorMessage == null) {
-                        item { EmptyDiaryHintCard() }
+                        item(span = { GridItemSpan(maxLineSpan) }) { EmptyDiaryHintCard() }
                     }
                 } else {
-                    item {
-                        DiaryArchiveGrid(
-                            photos = diaryState.photos,
-                            onPhotoClick = { index ->
+                    items(
+                        items = gridPhotos,
+                        key = { (index, photo, _) -> photo.id.ifBlank { index.toString() } }
+                    ) { (index, photo, showBadge) ->
+                        DiaryArchiveGridCell(
+                            index = index,
+                            photo = photo,
+                            showBadge = showBadge,
+                            onClick = {
                                 initialPageIndex = index
                                 selectedPhotos = diaryState.photos
                             }
@@ -491,9 +523,10 @@ fun RecapContent(
         if (showMonthYearPicker) {
             MonthYearPickerDialog(
                 currentMonth = selectedMonth,
+                maxMonth = maxMonth,
                 monthsWithPhotos = monthsWithPhotos,
                 onSelectMonth = { picked ->
-                    selectedMonth = picked
+                    selectedMonth = if (picked > maxMonth) maxMonth else picked
                     showMonthYearPicker = false
                 },
                 onDismiss = { showMonthYearPicker = false }
@@ -710,6 +743,7 @@ private fun ModeSwitchIcon(
 @Composable
 private fun DiaryMonthCalendarCard(
     yearMonth: YearMonth,
+    maxMonth: YearMonth = YearMonth.now(),
     photosByDate: Map<LocalDate, List<DiaryPhoto>>,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -720,6 +754,8 @@ private fun DiaryMonthCalendarCard(
     val firstDay = remember(yearMonth) { yearMonth.atDay(1) }
     val daysInMonth = remember(yearMonth) { yearMonth.lengthOfMonth() }
     val leadingEmpty = remember(firstDay) { firstDay.dayOfWeek.value % 7 }
+
+    val today = LocalDate.now()
 
     val cells = remember(yearMonth, leadingEmpty, daysInMonth) {
         val totalSlots = leadingEmpty + daysInMonth
@@ -790,19 +826,24 @@ private fun DiaryMonthCalendarCard(
                 )
             }
 
+            val canGoNext = yearMonth < maxMonth
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(RayoBaseCream)
-                    .border(1.dp, RayoCardBorder, CircleShape)
-                    .clickable(role = Role.Button) { onNextMonth() },
+                    .background(if (canGoNext) RayoBaseCream else RayoBaseCream.copy(alpha = 0.55f))
+                    .border(
+                        width = 1.dp,
+                        color = if (canGoNext) RayoCardBorder else RayoCardBorder.copy(alpha = 0.5f),
+                        shape = CircleShape
+                    )
+                    .clickable(enabled = canGoNext, role = Role.Button) { onNextMonth() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Bulan berikutnya",
-                    tint = RayoTerracotta,
+                    tint = if (canGoNext) RayoTerracotta else RayoTaupe.copy(alpha = 0.35f),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -840,7 +881,7 @@ private fun DiaryMonthCalendarCard(
                             DiaryCalendarDayCell(
                                 dayNumber = dayNumber,
                                 photos = dayPhotos,
-                                isToday = date == LocalDate.now(),
+                                isToday = date == today,
                                 onClick = {
                                     if (dayPhotos.isNotEmpty()) {
                                         onDateClick(dayPhotos)
@@ -872,7 +913,16 @@ private fun DiaryCalendarDayCell(
         contentAlignment = Alignment.Center
     ) {
         if (coverPhoto != null) {
+            val context = LocalContext.current
             val cellDescription = "Tanggal $dayNumber, ${photos.size} foto"
+            val thumbUrl = remember(coverPhoto.imageUrl) {
+                diaryThumbnailUrl(coverPhoto.imageUrl, 120)
+            }
+            val imageRequest = remember(context, thumbUrl) {
+                ImageRequest.Builder(context)
+                    .data(thumbUrl)
+                    .build()
+            }
             var isImageLoading by remember(coverPhoto.imageUrl) {
                 mutableStateOf(coverPhoto.imageUrl.isNotBlank())
             }
@@ -894,10 +944,7 @@ private fun DiaryCalendarDayCell(
             ) {
                 if (coverPhoto.imageUrl.isNotBlank()) {
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(coverPhoto.imageUrl)
-                            .crossfade(true)
-                            .build(),
+                        model = imageRequest,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -1265,14 +1312,18 @@ private fun DiaryStoryViewerOverlay(
 @Composable
 private fun MonthYearPickerDialog(
     currentMonth: YearMonth,
+    maxMonth: YearMonth = YearMonth.now(),
     monthsWithPhotos: Set<YearMonth>,
     onSelectMonth: (YearMonth) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var pickerYear by remember(currentMonth) { mutableIntStateOf(currentMonth.year) }
+    var pickerYear by remember(currentMonth, maxMonth) {
+        mutableIntStateOf(currentMonth.year.coerceAtMost(maxMonth.year))
+    }
     val monthNames = remember {
         listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
     }
+    val canGoNextYear = pickerYear < maxMonth.year
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -1317,15 +1368,19 @@ private fun MonthYearPickerDialog(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(RayoBaseCream)
-                        .border(1.dp, RayoCardBorder, CircleShape)
-                        .clickable(role = Role.Button) { pickerYear++ },
+                        .background(if (canGoNextYear) RayoBaseCream else RayoBaseCream.copy(alpha = 0.55f))
+                        .border(
+                            width = 1.dp,
+                            color = if (canGoNextYear) RayoCardBorder else RayoCardBorder.copy(alpha = 0.5f),
+                            shape = CircleShape
+                        )
+                        .clickable(enabled = canGoNextYear, role = Role.Button) { pickerYear++ },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Tahun berikutnya",
-                        tint = RayoTerracotta,
+                        tint = if (canGoNextYear) RayoTerracotta else RayoTaupe.copy(alpha = 0.35f),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1342,28 +1397,45 @@ private fun MonthYearPickerDialog(
                             val target = YearMonth.of(pickerYear, monthNumber)
                             val isSelected = target == currentMonth
                             val hasPhotos = target in monthsWithPhotos
+                            val isFutureMonth = target > maxMonth
 
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isSelected) RayoTerracotta else RayoBaseCream)
+                                    .background(
+                                        when {
+                                            isSelected -> RayoTerracotta
+                                            isFutureMonth -> RayoBaseCream.copy(alpha = 0.5f)
+                                            else -> RayoBaseCream
+                                        }
+                                    )
                                     .border(
                                         width = 1.dp,
-                                        color = if (isSelected) RayoTerracotta else RayoCardBorder,
+                                        color = when {
+                                            isSelected -> RayoTerracotta
+                                            isFutureMonth -> RayoCardBorder.copy(alpha = 0.45f)
+                                            else -> RayoCardBorder
+                                        },
                                         shape = RoundedCornerShape(14.dp)
                                     )
-                                    .clickable(role = Role.Button) { onSelectMonth(target) },
+                                    .clickable(enabled = !isFutureMonth, role = Role.Button) {
+                                        onSelectMonth(target)
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (isSelected) Color.White else RayoEspresso,
+                                    color = when {
+                                        isSelected -> Color.White
+                                        isFutureMonth -> RayoTaupe.copy(alpha = 0.4f)
+                                        else -> RayoEspresso
+                                    },
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                 )
-                                if (hasPhotos) {
+                                if (hasPhotos && !isFutureMonth) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
@@ -1384,7 +1456,7 @@ private fun MonthYearPickerDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { onSelectMonth(YearMonth.now()) }) {
+                TextButton(onClick = { onSelectMonth(maxMonth) }) {
                     Text(
                         text = "Bulan Ini",
                         color = RayoTerracotta,
@@ -1404,132 +1476,113 @@ private fun MonthYearPickerDialog(
 }
 
 @Composable
-private fun DiaryArchiveGrid(
-    photos: List<DiaryPhoto>,
-    onPhotoClick: (Int) -> Unit
+private fun DiaryArchiveGridCell(
+    index: Int,
+    photo: DiaryPhoto,
+    showBadge: Boolean,
+    onClick: () -> Unit
 ) {
-    val indexedPhotos = remember(photos) {
-        photos.mapIndexed { index, photo ->
-            val date = photo.localDate()
-            val showBadge = index == 0 || date != photos[index - 1].localDate()
-            Triple(index, photo, showBadge)
-        }
+    val context = LocalContext.current
+    val date = remember(photo) { photo.localDate() }
+    val thumbUrl = remember(photo.imageUrl) { diaryThumbnailUrl(photo.imageUrl, 320) }
+    val imageRequest = remember(context, thumbUrl) {
+        ImageRequest.Builder(context)
+            .data(thumbUrl)
+            .build()
     }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    var isImageLoading by remember(photo.imageUrl) {
+        mutableStateOf(photo.imageUrl.isNotBlank())
+    }
+    var isImageError by remember(photo.imageUrl) {
+        mutableStateOf(false)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(RayoCardIvory)
+            .border(1.dp, RayoCardBorder, RoundedCornerShape(14.dp))
+            .clickable(role = Role.Image) { onClick() },
+        contentAlignment = Alignment.Center
     ) {
-        indexedPhotos.chunked(3).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        if (photo.imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = "Foto recap ${date.dayOfMonth} ${formatShortMonth(date)}",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onLoading = {
+                    isImageLoading = true
+                    isImageError = false
+                },
+                onSuccess = {
+                    isImageLoading = false
+                    isImageError = false
+                },
+                onError = {
+                    isImageLoading = false
+                    isImageError = true
+                }
+            )
+
+            if (isImageLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = RayoTerracotta.copy(alpha = 0.7f)
+                )
+            } else if (isImageError) {
+                Icon(
+                    imageVector = Icons.Default.BrokenImage,
+                    contentDescription = "Gagal memuat foto",
+                    tint = RayoTaupe.copy(alpha = 0.6f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (index % 2 == 0) RayoTerracotta.copy(alpha = 0.72f)
+                        else RayoMustard.copy(alpha = 0.65f)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                rowItems.forEach { (index, photo, showBadge) ->
-                    val date = photo.localDate()
-                    var isImageLoading by remember(photo.imageUrl) {
-                        mutableStateOf(photo.imageUrl.isNotBlank())
-                    }
-                    var isImageError by remember(photo.imageUrl) {
-                        mutableStateOf(false)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(RayoCardIvory)
-                            .border(1.dp, RayoCardBorder, RoundedCornerShape(14.dp))
-                            .clickable(role = Role.Image) { onPhotoClick(index) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (photo.imageUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current)
-                                    .data(photo.imageUrl)
-                                    .crossfade(true)
-                                    .build(),
-                                contentDescription = "Foto recap ${date.dayOfMonth} ${formatShortMonth(date)}",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                onLoading = {
-                                    isImageLoading = true
-                                    isImageError = false
-                                },
-                                onSuccess = {
-                                    isImageLoading = false
-                                    isImageError = false
-                                },
-                                onError = {
-                                    isImageLoading = false
-                                    isImageError = true
-                                }
-                            )
+                Icon(
+                    imageVector = Icons.Default.CloudSync,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
 
-                            if (isImageLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    strokeWidth = 2.dp,
-                                    color = RayoTerracotta.copy(alpha = 0.7f)
-                                )
-                            } else if (isImageError) {
-                                Icon(
-                                    imageVector = Icons.Default.BrokenImage,
-                                    contentDescription = "Gagal memuat foto",
-                                    tint = RayoTaupe.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        if (index % 2 == 0) RayoTerracotta.copy(alpha = 0.72f)
-                                        else RayoMustard.copy(alpha = 0.65f)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudSync,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-
-                        if (showBadge) {
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xCC1E1A18))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = date.dayOfMonth.toString(),
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = formatShortMonth(date),
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    fontSize = 10.sp,
-                                    lineHeight = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-                repeat(3 - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+        if (showBadge) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xCC1E1A18))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = date.dayOfMonth.toString(),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = formatShortMonth(date),
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 10.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
@@ -1537,7 +1590,6 @@ private fun DiaryArchiveGrid(
 
 @Composable
 private fun VideoRecapCard(
-    selectedMonth: YearMonth,
     selectedPeriod: RecapVideoPeriod,
     periodTitle: String,
     periodPhotos: List<DiaryPhoto>,
@@ -1545,8 +1597,7 @@ private fun VideoRecapCard(
     onCreateVideo: () -> Unit
 ) {
     val isReady = periodPhotos.size >= MIN_VIDEO_PHOTOS
-    val monthChipLabel = "Bulan (${formatShortMonth(selectedMonth.atDay(1))} ${selectedMonth.year})"
-    val yearChipLabel = "1 Tahun (${selectedMonth.year})"
+    val missingPhotos = (MIN_VIDEO_PHOTOS - periodPhotos.size).coerceAtLeast(0)
     val progress = (periodPhotos.size.toFloat() / MIN_VIDEO_PHOTOS.toFloat()).coerceIn(0f, 1f)
 
     Column(
@@ -1598,27 +1649,6 @@ private fun VideoRecapCard(
                     fontSize = 12.sp
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (isReady) RayoMustard.copy(alpha = 0.25f) else RayoBaseCream
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isReady) RayoMustard else RayoCardBorder,
-                        shape = RoundedCornerShape(50)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = "${periodPhotos.size} foto",
-                    color = RayoEspresso,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
 
         Row(
@@ -1631,13 +1661,13 @@ private fun VideoRecapCard(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             PeriodSelectorChip(
-                label = monthChipLabel,
+                label = "Bulan ini",
                 selected = selectedPeriod == RecapVideoPeriod.MONTH,
                 onClick = { onSelectPeriod(RecapVideoPeriod.MONTH) },
                 modifier = Modifier.weight(1f)
             )
             PeriodSelectorChip(
-                label = yearChipLabel,
+                label = "1 Tahun",
                 selected = selectedPeriod == RecapVideoPeriod.YEAR,
                 onClick = { onSelectPeriod(RecapVideoPeriod.YEAR) },
                 modifier = Modifier.weight(1f)
@@ -1645,7 +1675,9 @@ private fun VideoRecapCard(
         }
 
         if (periodPhotos.isNotEmpty()) {
-            val previewThumbs = remember(periodPhotos) { periodPhotos.take(5) }
+            val context = LocalContext.current
+            val previewThumbs = remember(periodPhotos) { periodPhotos.take(4) }
+            val remainingThumbs = periodPhotos.size - previewThumbs.size
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1664,11 +1696,16 @@ private fun VideoRecapCard(
                                 )
                         ) {
                             if (photo.imageUrl.isNotBlank()) {
+                                val thumbUrl = remember(photo.imageUrl) {
+                                    diaryThumbnailUrl(photo.imageUrl, 96)
+                                }
+                                val thumbRequest = remember(context, thumbUrl) {
+                                    ImageRequest.Builder(context)
+                                        .data(thumbUrl)
+                                        .build()
+                                }
                                 AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(photo.imageUrl)
-                                        .crossfade(true)
-                                        .build(),
+                                    model = thumbRequest,
                                     contentDescription = null,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop
@@ -1676,13 +1713,30 @@ private fun VideoRecapCard(
                             }
                         }
                     }
+                    if (remainingThumbs > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, RayoCardIvory, CircleShape)
+                                .background(RayoBaseCream),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+$remainingThumbs",
+                                color = RayoTerracotta,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
 
                 Text(
                     text = if (isReady) {
-                        "$periodTitle • Siap jadi slideshow"
+                        "${periodPhotos.size} foto • Siap jadi slideshow"
                     } else {
-                        "Minimal 5 foto (kurang ${MIN_VIDEO_PHOTOS - periodPhotos.size} lagi)"
+                        "${periodPhotos.size}/$MIN_VIDEO_PHOTOS foto • Butuh $missingPhotos lagi"
                     },
                     color = if (isReady) RayoEspresso else RayoTaupe,
                     fontSize = 12.sp,
@@ -1714,15 +1768,14 @@ private fun VideoRecapCard(
 
         Box(
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .widthIn(max = 320.dp)
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 52.dp)
                 .clip(RoundedCornerShape(50))
-                .background(if (isReady) RayoTerracotta else RayoBaseCream)
-                .then(
-                    if (isReady) Modifier
-                    else Modifier.border(1.dp, RayoCardBorder, RoundedCornerShape(50))
+                .background(if (isReady) RayoTerracotta else RayoTerracotta.copy(alpha = 0.08f))
+                .border(
+                    width = 1.dp,
+                    color = if (isReady) RayoTerracotta else RayoTerracotta.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(50)
                 )
                 .clickable(enabled = isReady, role = Role.Button) { onCreateVideo() }
                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -1735,12 +1788,12 @@ private fun VideoRecapCard(
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = null,
-                    tint = if (isReady) Color.White else RayoTaupe,
+                    tint = if (isReady) Color.White else RayoTerracotta.copy(alpha = 0.65f),
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = if (isReady) "Buat Video Recap" else "Minimal 5 Foto (${periodPhotos.size}/5)",
-                    color = if (isReady) Color.White else RayoTaupe,
+                    text = if (isReady) "Buat Video Recap" else "Butuh $missingPhotos foto lagi",
+                    color = if (isReady) Color.White else RayoTerracotta.copy(alpha = 0.75f),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1795,11 +1848,12 @@ private fun RecapVideoModal(
 
     var currentIndex by remember(photos) { mutableIntStateOf(0) }
     var isPlaying by remember(photos) { mutableStateOf(true) }
+    var speed by remember(photos) { mutableFloatStateOf(1f) }
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
-    var cachedVideoFile by remember(periodTitle, photos) { mutableStateOf<File?>(null) }
+    var cachedVideoFile by remember(periodTitle, photos, speed) { mutableStateOf<File?>(null) }
     var pendingSaveAfterPermission by remember { mutableStateOf(false) }
 
     val storagePermissionLauncher = rememberLauncherForActivityResult(
@@ -1816,6 +1870,7 @@ private fun RecapVideoModal(
                     val res = RecapVideoExporter.exportSlideshowMp4(
                         context = context,
                         photos = photos,
+                        speed = speed,
                         onProgress = { exportProgress = it }
                     )
                     isExporting = false
@@ -1841,9 +1896,9 @@ private fun RecapVideoModal(
         }
     }
 
-    LaunchedEffect(isPlaying, currentIndex, photos) {
+    LaunchedEffect(isPlaying, currentIndex, photos, speed) {
         if (isPlaying && photos.size > 1) {
-            delay(PreviewSlideDuration)
+            delay(PreviewSlideDuration / speed.toDouble())
             currentIndex = (currentIndex + 1) % photos.size
         }
     }
@@ -1872,6 +1927,7 @@ private fun RecapVideoModal(
                 val exported = RecapVideoExporter.exportSlideshowMp4(
                     context = context,
                     photos = photos,
+                    speed = speed,
                     onProgress = { exportProgress = it }
                 )
                 isExporting = false
@@ -2185,6 +2241,32 @@ private fun RecapVideoModal(
                     }
                 }
 
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(1f, 2f, 3f).forEach { option ->
+                        val selected = speed == option
+                        val label = if (option == option.toInt().toFloat()) "${option.toInt()}x" else "${option}x"
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) RayoTerracotta else RayoCardIvory)
+                                .border(1.dp, if (selected) RayoTerracotta else RayoCardBorder, RoundedCornerShape(50))
+                                .clickable(enabled = !isExporting, role = Role.Button) { speed = option }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else RayoTaupe,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = "${currentIndex + 1} / ${photos.size} • Ketuk foto untuk ${if (isPlaying) "jeda" else "putar"}",
                     color = RayoTaupe,
@@ -2301,11 +2383,10 @@ private fun RecapVideoModal(
                                 .border(1.5.dp, Color(0xFF25F4EE), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
+                            Image(
+                                painter = painterResource(R.drawable.ic_tiktok),
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
@@ -2321,11 +2402,10 @@ private fun RecapVideoModal(
                                 .background(Color(0xFF25D366)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.ChatBubble,
+                            Image(
+                                painter = painterResource(R.drawable.ic_whatsapp),
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
@@ -2585,7 +2665,6 @@ private fun VideoRecapCardStatesPreview() {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             VideoRecapCard(
-                selectedMonth = sampleMonth,
                 selectedPeriod = RecapVideoPeriod.MONTH,
                 periodTitle = "Desember 2026",
                 periodPhotos = threePhotos,
@@ -2593,7 +2672,6 @@ private fun VideoRecapCardStatesPreview() {
                 onCreateVideo = {}
             )
             VideoRecapCard(
-                selectedMonth = sampleMonth,
                 selectedPeriod = RecapVideoPeriod.YEAR,
                 periodTitle = "Tahun 2026",
                 periodPhotos = fivePhotos,

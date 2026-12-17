@@ -115,7 +115,7 @@ fun PhotoCollectionScreen(onBack: () -> Unit) {
     var selectedPhoto by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(ctx) {
-        LocalPhotoStore.refresh(ctx)
+        withContext(Dispatchers.IO) { LocalPhotoStore.refresh(ctx) }
     }
 
     BackHandler(enabled = selectedPhoto != null) {

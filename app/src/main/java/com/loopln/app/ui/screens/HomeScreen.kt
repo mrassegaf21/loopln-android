@@ -135,7 +135,7 @@ private fun AddPlanCard(fontFamily: FontFamily?, onClick: () -> Unit) {
                 spotColor = RayoEspresso.copy(alpha = 0.14f)
             )
             .clip(RoundedCornerShape(24.dp))
-            .background(RayoCardIvory)
+            .background(RayoTerracotta)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -146,12 +146,12 @@ private fun AddPlanCard(fontFamily: FontFamily?, onClick: () -> Unit) {
             Icon(
                 Icons.Default.Add,
                 contentDescription = "Tambah rencana",
-                tint = RayoTerracotta,
+                tint = Color.White,
                 modifier = Modifier.size(20.dp)
             )
             Text(
                 text = "Tambah Rencana Baru",
-                color = RayoTerracotta,
+                color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 fontFamily = fontFamily

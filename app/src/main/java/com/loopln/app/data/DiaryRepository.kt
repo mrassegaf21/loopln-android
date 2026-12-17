@@ -280,11 +280,14 @@ object DiaryRepository {
                 }
 
                 val existingDocsByCreatedAt = runCatching {
-                    diaryCollection(groupId).get().await().documents.mapNotNull { doc ->
-                        val docUid = doc.getString("authorUid")
-                        val createdAt = doc.getLong("createdAt") ?: return@mapNotNull null
-                        if (docUid == user.uid) createdAt to doc.id else null
-                    }.toMap()
+                    diaryCollection(groupId)
+                        .whereEqualTo("authorUid", user.uid)
+                        .get()
+                        .await()
+                        .documents.mapNotNull { doc ->
+                            val createdAt = doc.getLong("createdAt") ?: return@mapNotNull null
+                            createdAt to doc.id
+                        }.toMap()
                 }.getOrElse { emptyMap() }
 
                 val toUpload = mutableListOf<File>()

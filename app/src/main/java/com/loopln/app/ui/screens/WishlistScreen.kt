@@ -437,14 +437,18 @@ fun WishlistScreen() {
         containerColor = RayoBaseCream,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 140.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 192.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             item { WishlistBanner(fontFamily = fontFamily) }
 
             errorMessage?.let { err ->
@@ -566,39 +570,41 @@ fun WishlistScreen() {
                     )
                 }
             }
+            }
 
             if (!(isLoading && list.isEmpty())) {
-                item {
-                    Button(
-                        onClick = { editing = null; showForm = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(50),
-                        elevation = ButtonDefaults.buttonElevation(
-                            defaultElevation = 0.dp,
-                            pressedElevation = 0.dp,
-                            focusedElevation = 0.dp,
-                            hoveredElevation = 0.dp
-                        ),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = RayoTerracotta,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Tambah wishlist",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = fontFamily
-                        )
-                    }
+                Button(
+                    onClick = { editing = null; showForm = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 20.dp, bottom = 112.dp)
+                        .height(52.dp)
+                        .shadow(8.dp, RoundedCornerShape(50), clip = false),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(50),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = 0.dp,
+                        pressedElevation = 0.dp,
+                        focusedElevation = 0.dp,
+                        hoveredElevation = 0.dp
+                    ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RayoTerracotta,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Tambah wishlist",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = fontFamily
+                    )
                 }
             }
         }

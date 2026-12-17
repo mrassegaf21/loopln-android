@@ -1,0 +1,222 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: groups/{groupId}/diary
+// Document ID: photoId (UUID string)
+// Fields:
+//   - id: string (required, 1..128 chars, immutable, must equal photoId)
+//   - groupId: string (required, 1..64 chars, immutable, must equal parent groupId)
+//   - authorUid: string (required, 1..128 chars, immutable, must equal request.auth.uid on create)
+//   - authorName: string (required, 1..50 chars)
+//   - imageUrl: string (required, 10..500 chars, immutable, must start with https://)
+//   - storagePath: string (required, 0..200 chars, immutable, Cloudinary public_id)
+//   - caption: string (required, 0..300 chars)
+//   - createdAt: int (required, > 0, immutable, epoch millis)
+//   - dateKey: string (required, YYYY-MM-DD, immutable)
+//
+// Collection: groups/{groupId}/wishlist
+// Document ID: wishId (UUID string)
+// Fields:
+//   - id: string (required, 1..128 chars, immutable, must equal wishId)
+//   - groupId: string (required, 1..64 chars, immutable, must equal parent groupId)
+//   - authorUid: string (required, 1..128 chars, immutable, must equal request.auth.uid on create)
+//   - title: string (required, 1..60 chars)
+//   - note: string (required, 0..100 chars)
+//   - done: bool (required)
+//   - createdAt: int (required, > 0, immutable, epoch millis)
+//
+// Collection: groups/{groupId}/hangouts
+// Document ID: hangoutId (UUID string)
+// Fields:
+//   - id: string (required, 1..128 chars, immutable, must equal hangoutId)
+//   - groupId: string (required, 1..64 chars, immutable, must equal parent groupId)
+//   - authorUid: string (required, 1..128 chars, immutable, must equal request.auth.uid on create)
+//   - title: string (required, 1..60 chars)
+//   - dateMillis: int (required, > 0, UTC midnight epoch millis)
+//   - time: string (required, 0..10 chars)
+//   - location: string (required, 0..60 chars)
+//   - participantIds: list (required, 0..25 items)
+//   - createdAt: int (required, > 0, immutable, epoch millis)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDiaryOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.authorUid;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string &&
+        url.size() >= 10 &&
+        url.size() <= 500 &&
+        url.matches("^https://.*");
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string &&
+        dateKey.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    function isValidDiaryPhoto(groupId, photoId) {
+      let data = request.resource.data;
+      let fields = [
+        'id', 'groupId', 'authorUid', 'authorName',
+        'imageUrl', 'storagePath', 'caption', 'createdAt', 'dateKey'
+      ];
+      return hasOnlyAllowedFields(fields) &&
+        hasRequiredFields(fields) &&
+        data.id is string && data.id == photoId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.groupId is string && data.groupId == groupId && data.groupId.size() >= 1 && data.groupId.size() <= 64 &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        isValidHttpsUrl(data.imageUrl) &&
+        data.storagePath is string && data.storagePath.size() <= 200 &&
+        data.caption is string && data.caption.size() <= 300 &&
+        data.createdAt is int && data.createdAt > 0 &&
+        isValidDateKey(data.dateKey);
+    }
+
+    function isValidWishItem(groupId, wishId) {
+      let data = request.resource.data;
+      let fields = ['id', 'groupId', 'authorUid', 'title', 'note', 'done', 'createdAt'];
+      return hasOnlyAllowedFields(fields) &&
+        hasRequiredFields(fields) &&
+        data.id is string && data.id == wishId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.groupId is string && data.groupId == groupId && data.groupId.size() >= 1 && data.groupId.size() <= 64 &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+        data.note is string && data.note.size() <= 100 &&
+        data.done is bool &&
+        data.createdAt is int && data.createdAt > 0;
+    }
+
+    function isValidHangout(groupId, hangoutId) {
+      let data = request.resource.data;
+      let fields = [
+        'id', 'groupId', 'authorUid', 'title', 'dateMillis',
+        'time', 'location', 'participantIds', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(fields) &&
+        hasRequiredFields(fields) &&
+        data.id is string && data.id == hangoutId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.groupId is string && data.groupId == groupId && data.groupId.size() >= 1 && data.groupId.size() <= 64 &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+        data.dateMillis is int && data.dateMillis > 0 &&
+        data.time is string && data.time.size() <= 10 &&
+        data.location is string && data.location.size() <= 60 &&
+        data.participantIds is list && data.participantIds.size() <= 25 &&
+        data.createdAt is int && data.createdAt > 0;
+    }
+
+    function isValidSplitBill(groupId, billId) {
+      let data = request.resource.data;
+      let fields = [
+        'id', 'groupId', 'authorUid', 'title', 'modeLabel',
+        'totalAmount', 'payers', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(fields) &&
+        hasRequiredFields(fields) &&
+        data.id is string && data.id == billId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.groupId is string && data.groupId == groupId && data.groupId.size() >= 1 && data.groupId.size() <= 64 &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+        data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 30 &&
+        data.totalAmount is int && data.totalAmount >= 0 &&
+        data.payers is list && data.payers.size() >= 1 && data.payers.size() <= 25 &&
+        data.createdAt is int && data.createdAt > 0;
+    }
+
+    function isValidSpinWheelState(groupId, docId) {
+      let data = request.resource.data;
+      let fields = [
+        'id', 'groupId', 'updatedByUid', 'optionsText', 'results', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(fields) &&
+        hasRequiredFields(fields) &&
+        data.id is string && data.id == docId && data.id.size() >= 1 && data.id.size() <= 64 &&
+        data.groupId is string && data.groupId == groupId && data.groupId.size() >= 1 && data.groupId.size() <= 64 &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.optionsText is string && data.optionsText.size() <= 2000 &&
+        data.results is list && data.results.size() <= 50 &&
+        data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    match /groups/{groupId}/diary/{photoId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorUid == request.auth.uid &&
+        isValidDiaryPhoto(groupId, photoId);
+      allow update: if isDiaryOwner() &&
+        areImmutableFieldsUnchanged(['id', 'groupId', 'authorUid', 'imageUrl', 'storagePath', 'createdAt', 'dateKey']) &&
+        isValidDiaryPhoto(groupId, photoId);
+      allow delete: if isDiaryOwner();
+    }
+
+    match /groups/{groupId}/wishlist/{wishId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorUid == request.auth.uid &&
+        isValidWishItem(groupId, wishId);
+      allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['id', 'groupId', 'authorUid', 'createdAt']) &&
+        isValidWishItem(groupId, wishId);
+      allow delete: if isAuthenticated();
+    }
+
+    match /groups/{groupId}/hangouts/{hangoutId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorUid == request.auth.uid &&
+        isValidHangout(groupId, hangoutId);
+      allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['id', 'groupId', 'authorUid', 'createdAt']) &&
+        isValidHangout(groupId, hangoutId);
+      allow delete: if isAuthenticated();
+    }
+
+    match /groups/{groupId}/split_bills/{billId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorUid == request.auth.uid &&
+        isValidSplitBill(groupId, billId);
+      allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['id', 'groupId', 'authorUid', 'createdAt']) &&
+        isValidSplitBill(groupId, billId);
+      allow delete: if isAuthenticated();
+    }
+
+    match /groups/{groupId}/spin_wheel/{docId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() &&
+        docId == 'state' &&
+        request.resource.data.updatedByUid == request.auth.uid &&
+        isValidSpinWheelState(groupId, docId);
+      allow delete: if false;
+    }
+  }
+}
