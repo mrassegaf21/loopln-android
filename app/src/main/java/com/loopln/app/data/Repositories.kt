@@ -49,7 +49,7 @@ object ActivityRepository {
 
     @Volatile
     private var started = false
-    private var activeGroupId = FirebaseClient.DEFAULT_GROUP_ID
+    private var activeGroupId = ""
     private var registration: ListenerRegistration? = null
 
     private fun hangoutsCollection(groupId: String) =
@@ -59,12 +59,13 @@ object ActivityRepository {
             .collection("hangouts")
 
     fun startObserving(
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID,
+        groupId: String = "",
         forceRestart: Boolean = false
     ) {
-        if (started && !forceRestart && activeGroupId == groupId && registration != null) return
+        val resolvedGroupId = groupId.ifBlank { FirebaseClient.auth.currentUser?.uid.orEmpty() }
+        if (started && !forceRestart && activeGroupId == resolvedGroupId && registration != null) return
         started = true
-        activeGroupId = groupId
+        activeGroupId = resolvedGroupId
         _isLoading.value = true
         _errorMessage.value = null
 
@@ -79,8 +80,10 @@ object ActivityRepository {
                 return@launch
             }
 
+            val effectiveGroupId = resolvedGroupId.ifBlank { authResult.getOrThrow().uid }
+            activeGroupId = effectiveGroupId
             registration?.remove()
-            registration = hangoutsCollection(groupId)
+            registration = hangoutsCollection(effectiveGroupId)
                 .orderBy("dateMillis", Query.Direction.ASCENDING)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
@@ -106,7 +109,7 @@ object ActivityRepository {
 
     suspend fun save(item: Hangout): Result<Hangout> = runCatching {
         val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        val groupId = item.groupId.ifBlank { FirebaseClient.DEFAULT_GROUP_ID }
+        val groupId = user.uid
         val isNew = item.id.isBlank()
 
         if (isNew) {
@@ -149,10 +152,11 @@ object ActivityRepository {
 
     suspend fun delete(
         id: String,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ): Result<Unit> = runCatching {
-        FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        hangoutsCollection(groupId).document(id).delete().await()
+        val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+        val effectiveGroupId = groupId.ifBlank { user.uid }
+        hangoutsCollection(effectiveGroupId).document(id).delete().await()
     }
 }
 
@@ -171,7 +175,7 @@ object WishlistRepository {
 
     @Volatile
     private var started = false
-    private var activeGroupId = FirebaseClient.DEFAULT_GROUP_ID
+    private var activeGroupId = ""
     private var registration: ListenerRegistration? = null
 
     private fun wishlistCollection(groupId: String) =
@@ -181,12 +185,13 @@ object WishlistRepository {
             .collection("wishlist")
 
     fun startObserving(
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID,
+        groupId: String = "",
         forceRestart: Boolean = false
     ) {
-        if (started && !forceRestart && activeGroupId == groupId && registration != null) return
+        val resolvedGroupId = groupId.ifBlank { FirebaseClient.auth.currentUser?.uid.orEmpty() }
+        if (started && !forceRestart && activeGroupId == resolvedGroupId && registration != null) return
         started = true
-        activeGroupId = groupId
+        activeGroupId = resolvedGroupId
         _isLoading.value = true
         _errorMessage.value = null
 
@@ -201,8 +206,10 @@ object WishlistRepository {
                 return@launch
             }
 
+            val effectiveGroupId = resolvedGroupId.ifBlank { authResult.getOrThrow().uid }
+            activeGroupId = effectiveGroupId
             registration?.remove()
-            registration = wishlistCollection(groupId)
+            registration = wishlistCollection(effectiveGroupId)
                 .orderBy("createdAt", Query.Direction.ASCENDING)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
@@ -228,41 +235,59 @@ object WishlistRepository {
 
     suspend fun save(item: WishItem): Result<WishItem> = runCatching {
         val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        val groupId = item.groupId.ifBlank { FirebaseClient.DEFAULT_GROUP_ID }
+        val groupId = user.uid
         val isNew = item.id.isBlank()
+        val cleanTitle = item.title.trim().take(60)
+        val cleanNote = item.note.trim().take(100)
 
-        if (isNew) {
-            val id = UUID.randomUUID().toString()
-            val newWish = WishItem(
-                id = id,
+        val optimistic = if (isNew) {
+            WishItem(
+                id = UUID.randomUUID().toString(),
                 groupId = groupId,
                 authorUid = user.uid,
-                title = item.title.trim().take(60),
-                note = item.note.trim().take(100),
+                title = cleanTitle,
+                note = cleanNote,
                 done = item.done,
                 createdAt = System.currentTimeMillis()
             )
-            wishlistCollection(groupId).document(id).set(newWish).await()
-            startObserving(groupId)
-            newWish
         } else {
-            val updates = mapOf(
-                "title" to item.title.trim().take(60),
-                "note" to item.note.trim().take(100),
-                "done" to item.done
-            )
-            wishlistCollection(groupId).document(item.id).update(updates).await()
+            item.copy(title = cleanTitle, note = cleanNote)
+        }
+
+        // Optimistic UI: tampilkan langsung, rollback jika gagal
+        val previous = _items.value
+        _items.value = if (isNew) {
+            previous + optimistic
+        } else {
+            previous.map { if (it.id == optimistic.id) optimistic else it }
+        }
+
+        try {
+            if (isNew) {
+                wishlistCollection(groupId).document(optimistic.id).set(optimistic).await()
+            } else {
+                val updates = mapOf(
+                    "title" to cleanTitle,
+                    "note" to cleanNote,
+                    "done" to optimistic.done
+                )
+                wishlistCollection(groupId).document(optimistic.id).update(updates).await()
+            }
             startObserving(groupId)
-            item
+            optimistic
+        } catch (e: Throwable) {
+            _items.value = previous
+            throw e
         }
     }
 
     suspend fun delete(
         id: String,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ): Result<Unit> = runCatching {
-        FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        wishlistCollection(groupId).document(id).delete().await()
+        val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+        val effectiveGroupId = groupId.ifBlank { user.uid }
+        wishlistCollection(effectiveGroupId).document(id).delete().await()
     }
 }
 
@@ -281,7 +306,7 @@ object SplitBillRepository {
 
     @Volatile
     private var started = false
-    private var activeGroupId = FirebaseClient.DEFAULT_GROUP_ID
+    private var activeGroupId = ""
     private var registration: ListenerRegistration? = null
 
     private fun splitBillsCollection(groupId: String) =
@@ -291,12 +316,13 @@ object SplitBillRepository {
             .collection("split_bills")
 
     fun startObserving(
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID,
+        groupId: String = "",
         forceRestart: Boolean = false
     ) {
-        if (started && !forceRestart && activeGroupId == groupId && registration != null) return
+        val resolvedGroupId = groupId.ifBlank { FirebaseClient.auth.currentUser?.uid.orEmpty() }
+        if (started && !forceRestart && activeGroupId == resolvedGroupId && registration != null) return
         started = true
-        activeGroupId = groupId
+        activeGroupId = resolvedGroupId
         _isLoading.value = true
         _errorMessage.value = null
 
@@ -311,8 +337,10 @@ object SplitBillRepository {
                 return@launch
             }
 
+            val effectiveGroupId = resolvedGroupId.ifBlank { authResult.getOrThrow().uid }
+            activeGroupId = effectiveGroupId
             registration?.remove()
-            registration = splitBillsCollection(groupId)
+            registration = splitBillsCollection(effectiveGroupId)
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
@@ -348,7 +376,7 @@ object SplitBillRepository {
 
     suspend fun save(folder: BillFolder): Result<BillFolder> = runCatching {
         val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        val groupId = folder.groupId.ifBlank { FirebaseClient.DEFAULT_GROUP_ID }
+        val groupId = user.uid
         val isNew = folder.id.isBlank()
         val cleanTitle = folder.title.trim().ifBlank { "Tanpa Judul" }.take(60)
         val cleanMode = folder.modeLabel.trim().ifBlank { "Bagi Rata" }.take(30)
@@ -390,8 +418,8 @@ object SplitBillRepository {
     }
 
     suspend fun togglePaid(folder: BillFolder, payerIndex: Int): Result<BillFolder> = runCatching {
-        FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        val groupId = folder.groupId.ifBlank { FirebaseClient.DEFAULT_GROUP_ID }
+        val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+        val groupId = user.uid
         val updatedPayers = folder.payers.mapIndexed { idx, p ->
             if (idx == payerIndex) p.copy(paid = !p.paid) else p
         }
@@ -406,15 +434,16 @@ object SplitBillRepository {
 
     suspend fun delete(
         id: String,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ): Result<Unit> = runCatching {
-        FirebaseClient.ensureAnonymousAuth().getOrThrow()
-        splitBillsCollection(groupId).document(id).delete().await()
+        val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+        val effectiveGroupId = groupId.ifBlank { user.uid }
+        splitBillsCollection(effectiveGroupId).document(id).delete().await()
     }
 
     suspend fun migrateLocalFoldersIfNeeded(
         store: SplitBillStore,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ) {
         if (store.isMigratedToCloud) return
         val localFolders = store.load().folders
@@ -424,8 +453,9 @@ object SplitBillRepository {
         }
 
         val user = FirebaseClient.ensureAnonymousAuth().getOrNull() ?: return
+        val effectiveGroupId = groupId.ifBlank { user.uid }
         runCatching {
-            val collection = splitBillsCollection(groupId)
+            val collection = splitBillsCollection(effectiveGroupId)
             localFolders.forEach { local ->
                 val cleanPayers = sanitizePayers(local.payers)
                 if (cleanPayers.isEmpty()) return@forEach
@@ -434,7 +464,7 @@ object SplitBillRepository {
                 if (!snap.exists()) {
                     val item = BillFolder(
                         id = docId,
-                        groupId = groupId,
+                        groupId = effectiveGroupId,
                         authorUid = user.uid,
                         title = local.title.trim().ifBlank { "Tanpa Judul" }.take(60),
                         modeLabel = local.modeLabel.trim().ifBlank { "Bagi Rata" }.take(30),
@@ -471,7 +501,7 @@ object SpinWheelRepository {
 
     @Volatile
     private var started = false
-    private var activeGroupId = FirebaseClient.DEFAULT_GROUP_ID
+    private var activeGroupId = ""
     private var registration: ListenerRegistration? = null
 
     private fun spinWheelDoc(groupId: String) =
@@ -482,12 +512,13 @@ object SpinWheelRepository {
             .document(STATE_DOC_ID)
 
     fun startObserving(
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID,
+        groupId: String = "",
         forceRestart: Boolean = false
     ) {
-        if (started && !forceRestart && activeGroupId == groupId && registration != null) return
+        val resolvedGroupId = groupId.ifBlank { FirebaseClient.auth.currentUser?.uid.orEmpty() }
+        if (started && !forceRestart && activeGroupId == resolvedGroupId && registration != null) return
         started = true
-        activeGroupId = groupId
+        activeGroupId = resolvedGroupId
         _isLoading.value = true
         _errorMessage.value = null
 
@@ -502,8 +533,10 @@ object SpinWheelRepository {
                 return@launch
             }
 
+            val effectiveGroupId = resolvedGroupId.ifBlank { authResult.getOrThrow().uid }
+            activeGroupId = effectiveGroupId
             registration?.remove()
-            registration = spinWheelDoc(groupId)
+            registration = spinWheelDoc(effectiveGroupId)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         Log.w(TAG, "Firestore spin_wheel listener failed", error)
@@ -518,7 +551,7 @@ object SpinWheelRepository {
                         if (remote != null) {
                             _state.value = remote.copy(
                                 id = remote.id.ifBlank { STATE_DOC_ID },
-                                groupId = remote.groupId.ifBlank { groupId }
+                                groupId = remote.groupId.ifBlank { effectiveGroupId }
                             )
                             _hasRemoteState.value = true
                         }
@@ -534,27 +567,28 @@ object SpinWheelRepository {
     suspend fun save(
         optionsText: String,
         results: List<String>,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ): Result<SpinWheelState> = runCatching {
         val user = FirebaseClient.ensureAnonymousAuth().getOrThrow()
+        val effectiveGroupId = groupId.ifBlank { user.uid }
         val cleanState = SpinWheelState(
             id = STATE_DOC_ID,
-            groupId = groupId,
+            groupId = effectiveGroupId,
             updatedByUid = user.uid,
             optionsText = optionsText.take(2000),
             results = results.map { it.trim().take(100) }.filter { it.isNotEmpty() }.take(50),
             updatedAt = System.currentTimeMillis()
         )
-        spinWheelDoc(groupId).set(cleanState).await()
+        spinWheelDoc(effectiveGroupId).set(cleanState).await()
         _state.value = cleanState
         _hasRemoteState.value = true
-        startObserving(groupId)
+        startObserving(effectiveGroupId)
         cleanState
     }
 
     suspend fun migrateLocalIfNeeded(
         store: SpinStore,
-        groupId: String = FirebaseClient.DEFAULT_GROUP_ID
+        groupId: String = ""
     ) {
         if (store.isMigratedToCloud) return
         val localText = store.text
@@ -566,13 +600,14 @@ object SpinWheelRepository {
         }
 
         val user = FirebaseClient.ensureAnonymousAuth().getOrNull() ?: return
+        val effectiveGroupId = groupId.ifBlank { user.uid }
         runCatching {
-            val doc = spinWheelDoc(groupId)
+            val doc = spinWheelDoc(effectiveGroupId)
             val snap = doc.get().await()
             if (!snap.exists()) {
                 val initial = SpinWheelState(
                     id = STATE_DOC_ID,
-                    groupId = groupId,
+                    groupId = effectiveGroupId,
                     updatedByUid = user.uid,
                     optionsText = localText.take(2000),
                     results = localResults.map { it.trim().take(100) }.filter { it.isNotEmpty() }.take(50),

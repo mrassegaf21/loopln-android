@@ -385,17 +385,16 @@ fun WishlistScreen() {
                 TextButton(
                     enabled = title.isNotBlank() && !isSaving,
                     onClick = {
+                        val itemToSave = (w ?: WishItem(title = "")).copy(
+                            title = title.trim(),
+                            note = note.trim()
+                        )
+                        showForm = false
                         isSaving = true
                         scope.launch {
-                            val itemToSave = (w ?: WishItem(title = "")).copy(
-                                title = title.trim(),
-                                note = note.trim()
-                            )
                             val result = WishlistRepository.save(itemToSave)
                             isSaving = false
-                            result.onSuccess {
-                                showForm = false
-                            }.onFailure { err ->
+                            result.onFailure { err ->
                                 snackbarHostState.showSnackbar(
                                     err.localizedMessage ?: "Gagal menyimpan wishlist"
                                 )

@@ -53,6 +53,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isOwnerGroup(groupId) {
+      return isAuthenticated() && request.auth.uid == groupId;
+    }
+
     function isDiaryOwner() {
       return isAuthenticated() && request.auth.uid == resource.data.authorUid;
     }
