@@ -12,6 +12,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
@@ -57,7 +57,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
@@ -93,6 +92,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -109,6 +109,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.loopln.app.R
 import com.loopln.app.data.DiaryPhoto
 import com.loopln.app.data.DiaryRepository
 import com.loopln.app.data.ProfileStore
@@ -147,7 +148,7 @@ enum class RecapVideoPeriod {
 
 private const val MIN_VIDEO_PHOTOS = 5
 
-private val PreviewSlideDuration = 1200.milliseconds
+private val PreviewSlideDuration = 1000.milliseconds
 
 private val IndonesianLocale: Locale = Locale.forLanguageTag("id-ID")
 
@@ -1847,11 +1848,12 @@ private fun RecapVideoModal(
 
     var currentIndex by remember(photos) { mutableIntStateOf(0) }
     var isPlaying by remember(photos) { mutableStateOf(true) }
+    var speed by remember(photos) { mutableFloatStateOf(1f) }
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
-    var cachedVideoFile by remember(periodTitle, photos) { mutableStateOf<File?>(null) }
+    var cachedVideoFile by remember(periodTitle, photos, speed) { mutableStateOf<File?>(null) }
     var pendingSaveAfterPermission by remember { mutableStateOf(false) }
 
     val storagePermissionLauncher = rememberLauncherForActivityResult(
@@ -1868,6 +1870,7 @@ private fun RecapVideoModal(
                     val res = RecapVideoExporter.exportSlideshowMp4(
                         context = context,
                         photos = photos,
+                        speed = speed,
                         onProgress = { exportProgress = it }
                     )
                     isExporting = false
@@ -1893,9 +1896,9 @@ private fun RecapVideoModal(
         }
     }
 
-    LaunchedEffect(isPlaying, currentIndex, photos) {
+    LaunchedEffect(isPlaying, currentIndex, photos, speed) {
         if (isPlaying && photos.size > 1) {
-            delay(PreviewSlideDuration)
+            delay(PreviewSlideDuration / speed.toDouble())
             currentIndex = (currentIndex + 1) % photos.size
         }
     }
@@ -1924,6 +1927,7 @@ private fun RecapVideoModal(
                 val exported = RecapVideoExporter.exportSlideshowMp4(
                     context = context,
                     photos = photos,
+                    speed = speed,
                     onProgress = { exportProgress = it }
                 )
                 isExporting = false
@@ -2237,6 +2241,32 @@ private fun RecapVideoModal(
                     }
                 }
 
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(1f, 2f, 3f).forEach { option ->
+                        val selected = speed == option
+                        val label = if (option == option.toInt().toFloat()) "${option.toInt()}x" else "${option}x"
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) RayoTerracotta else RayoCardIvory)
+                                .border(1.dp, if (selected) RayoTerracotta else RayoCardBorder, RoundedCornerShape(50))
+                                .clickable(enabled = !isExporting, role = Role.Button) { speed = option }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else RayoTaupe,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = "${currentIndex + 1} / ${photos.size} • Ketuk foto untuk ${if (isPlaying) "jeda" else "putar"}",
                     color = RayoTaupe,
@@ -2353,11 +2383,10 @@ private fun RecapVideoModal(
                                 .border(1.5.dp, Color(0xFF25F4EE), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
+                            Image(
+                                painter = painterResource(R.drawable.ic_tiktok),
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
@@ -2373,11 +2402,10 @@ private fun RecapVideoModal(
                                 .background(Color(0xFF25D366)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.ChatBubble,
+                            Image(
+                                painter = painterResource(R.drawable.ic_whatsapp),
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }

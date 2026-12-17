@@ -60,7 +60,17 @@ private const val MAX_CAPTURED_PHOTO_SIDE = 1280
 private const val CAPTURED_PHOTO_JPEG_QUALITY = 85
 
 private fun processSquareUprightPhoto(file: File, mirrorFront: Boolean) {
-    val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return
+    // Decode tersampel agar tidak alokasi bitmap full-res (OOM di kamera high-MP)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    val rawMaxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    if (rawMaxDim <= 0) return
+    var sampleSize = 1
+    while (rawMaxDim / (sampleSize * 2) >= MAX_CAPTURED_PHOTO_SIDE) {
+        sampleSize *= 2
+    }
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val raw = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return
     val exif = ExifInterface(file.absolutePath)
     val rotationDeg = when (
         exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)

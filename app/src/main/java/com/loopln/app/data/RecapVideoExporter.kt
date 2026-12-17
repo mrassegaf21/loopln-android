@@ -45,7 +45,7 @@ object RecapVideoExporter {
     private const val VIDEO_WIDTH = 720
     private const val VIDEO_HEIGHT = 720
     private const val FPS = 15
-    private const val SECONDS_PER_SLIDE = 1.2f
+    private const val SECONDS_PER_SLIDE = 1.0f
     private const val BITRATE = 3_500_000
     private const val MIME_TYPE = MediaFormat.MIMETYPE_VIDEO_AVC
     private const val MAX_VIDEO_PHOTOS = 30
@@ -56,6 +56,7 @@ object RecapVideoExporter {
     suspend fun exportSlideshowMp4(
         context: Context,
         photos: List<DiaryPhoto>,
+        speed: Float = 1f,
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
@@ -93,6 +94,7 @@ object RecapVideoExporter {
             try {
                 encodeSlidesToMp4(
                     slides = slides,
+                    speed = speed,
                     outputFile = outputFile
                 ) { encodeFraction ->
                     onProgress(0.30f + encodeFraction * 0.70f)
@@ -167,6 +169,10 @@ object RecapVideoExporter {
         val baseIntent = Intent(Intent.ACTION_SEND).apply {
             type = "video/mp4"
             putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(
+                Intent.EXTRA_TEXT,
+                "Ayo join LoopIn! Diary foto bareng teman-teman, recap-nya jadi video. Segera hadir di Play Store ✨"
+            )
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
@@ -220,10 +226,11 @@ object RecapVideoExporter {
 
     private fun encodeSlidesToMp4(
         slides: List<SlideFrameSource>,
+        speed: Float,
         outputFile: File,
         onProgress: (Float) -> Unit
     ) {
-        val framesPerSlide = (FPS * SECONDS_PER_SLIDE).toInt().coerceAtLeast(1)
+        val framesPerSlide = (FPS * SECONDS_PER_SLIDE / speed).toInt().coerceAtLeast(1)
         val totalFrames = slides.size * framesPerSlide
 
         val format = MediaFormat.createVideoFormat(MIME_TYPE, VIDEO_WIDTH, VIDEO_HEIGHT).apply {
@@ -256,6 +263,7 @@ object RecapVideoExporter {
 
             var frameIndex = 0
             var lastRenderedSlide = -1
+            var slideYuv: YuvFrame? = null
             var inputDone = false
             var outputDone = false
 
@@ -288,12 +296,20 @@ object RecapVideoExporter {
                                     VIDEO_WIDTH,
                                     VIDEO_HEIGHT
                                 )
+                                // Konversi YUV sekali per foto; frame berikutnya cukup copy buffer
+                                slideYuv = buildYuvFrame(argbPixels)
                                 lastRenderedSlide = slideIdx
+                            }
+
+                            val yuv = slideYuv
+                            if (yuv == null) {
+                                frameIndex++
+                                continue
                             }
 
                             val image = codec.getInputImage(inputBufferId)
                             if (image != null) {
-                                fillYuv420Image(image, argbPixels)
+                                writeYuvToImage(image, yuv)
                                 image.close()
                                 val yuvSize = VIDEO_WIDTH * VIDEO_HEIGHT * 3 / 2
                                 codec.queueInputBuffer(
@@ -306,9 +322,9 @@ object RecapVideoExporter {
                             } else {
                                 val buffer = codec.getInputBuffer(inputBufferId)
                                 if (buffer != null) {
-                                    val bytesWritten = fillNv12Buffer(
+                                    val bytesWritten = writeNv12ToBuffer(
                                         buffer,
-                                        argbPixels
+                                        yuv
                                     )
                                     codec.queueInputBuffer(
                                         inputBufferId,
@@ -411,79 +427,93 @@ object RecapVideoExporter {
         }
     }
 
-    private fun fillYuv420Image(
-        image: Image,
-        argb: IntArray
-    ) {
-        val yPlane = image.planes[0]
-        val uPlane = image.planes[1]
-        val vPlane = image.planes[2]
+    private class YuvFrame(
+        val y: ByteArray,
+        val u: ByteArray,
+        val v: ByteArray,
+        var nv12: ByteArray? = null
+    )
 
-        val yBuf = yPlane.buffer
-        val uBuf = uPlane.buffer
-        val vBuf = vPlane.buffer
-
-        val yRowStride = yPlane.rowStride
-        val yPixelStride = yPlane.pixelStride
-        val uRowStride = uPlane.rowStride
-        val uPixelStride = uPlane.pixelStride
-        val vRowStride = vPlane.rowStride
-        val vPixelStride = vPlane.pixelStride
+    private fun buildYuvFrame(argb: IntArray): YuvFrame {
+        val frameSize = VIDEO_WIDTH * VIDEO_HEIGHT
+        val y = ByteArray(frameSize)
+        val u = ByteArray(frameSize / 4)
+        val v = ByteArray(frameSize / 4)
+        var uvIndex = 0
 
         for (j in 0 until VIDEO_HEIGHT) {
-            val yRowOffset = j * yRowStride
-            val uvRow = j shr 1
-            val uRowOffset = uvRow * uRowStride
-            val vRowOffset = uvRow * vRowStride
-            val argbRowOffset = j * VIDEO_WIDTH
-
+            val rowOffset = j * VIDEO_WIDTH
             for (i in 0 until VIDEO_WIDTH) {
-                val px = argb[argbRowOffset + i]
+                val px = argb[rowOffset + i]
                 val r = (px ushr 16) and 0xFF
                 val g = (px ushr 8) and 0xFF
                 val b = px and 0xFF
 
-                val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-                yBuf.put(yRowOffset + i * yPixelStride, y.coerceIn(0, 255).toByte())
+                val luma = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
+                y[rowOffset + i] = luma.coerceIn(0, 255).toByte()
 
                 if ((j and 1) == 0 && (i and 1) == 0) {
-                    val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-                    val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-                    val uvCol = i shr 1
-                    uBuf.put(uRowOffset + uvCol * uPixelStride, u.coerceIn(0, 255).toByte())
-                    vBuf.put(vRowOffset + uvCol * vPixelStride, v.coerceIn(0, 255).toByte())
+                    val cb = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
+                    val cr = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
+                    u[uvIndex] = cb.coerceIn(0, 255).toByte()
+                    v[uvIndex] = cr.coerceIn(0, 255).toByte()
+                    uvIndex++
+                }
+            }
+        }
+        return YuvFrame(y = y, u = u, v = v)
+    }
+
+    private fun writeYuvToImage(image: Image, frame: YuvFrame) {
+        val planes = image.planes
+        copyPlane(planes[0], frame.y, VIDEO_WIDTH, VIDEO_HEIGHT)
+        copyPlane(planes[1], frame.u, VIDEO_WIDTH / 2, VIDEO_HEIGHT / 2)
+        copyPlane(planes[2], frame.v, VIDEO_WIDTH / 2, VIDEO_HEIGHT / 2)
+    }
+
+    private fun copyPlane(
+        plane: Image.Plane,
+        src: ByteArray,
+        width: Int,
+        height: Int
+    ) {
+        val buf = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        if (pixelStride == 1) {
+            val dup = buf.duplicate()
+            for (j in 0 until height) {
+                dup.position(j * rowStride)
+                dup.put(src, j * width, width)
+            }
+        } else {
+            for (j in 0 until height) {
+                val rowOffset = j * rowStride
+                val srcOffset = j * width
+                for (i in 0 until width) {
+                    buf.put(rowOffset + i * pixelStride, src[srcOffset + i])
                 }
             }
         }
     }
 
-    private fun fillNv12Buffer(
+    private fun writeNv12ToBuffer(
         buffer: ByteBuffer,
-        argb: IntArray
+        frame: YuvFrame
     ): Int {
-        buffer.clear()
-        val frameSize = VIDEO_WIDTH * VIDEO_HEIGHT
-        var yIndex = 0
-        var uvIndex = frameSize
-
-        for (j in 0 until VIDEO_HEIGHT) {
-            for (i in 0 until VIDEO_WIDTH) {
-                val px = argb[j * VIDEO_WIDTH + i]
-                val r = (px ushr 16) and 0xFF
-                val g = (px ushr 8) and 0xFF
-                val b = px and 0xFF
-
-                val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-                buffer.put(yIndex++, y.coerceIn(0, 255).toByte())
-
-                if ((j and 1) == 0 && (i and 1) == 0) {
-                    val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-                    val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-                    buffer.put(uvIndex++, u.coerceIn(0, 255).toByte())
-                    buffer.put(uvIndex++, v.coerceIn(0, 255).toByte())
-                }
+        val nv12 = frame.nv12 ?: run {
+            val frameSize = VIDEO_WIDTH * VIDEO_HEIGHT
+            val bytes = ByteArray(frameSize * 3 / 2)
+            System.arraycopy(frame.y, 0, bytes, 0, frameSize)
+            var uvIndex = frameSize
+            for (k in frame.u.indices) {
+                bytes[uvIndex++] = frame.u[k]
+                bytes[uvIndex++] = frame.v[k]
             }
+            bytes.also { frame.nv12 = it }
         }
-        return frameSize * 3 / 2
+        buffer.clear()
+        buffer.put(nv12)
+        return nv12.size
     }
 }

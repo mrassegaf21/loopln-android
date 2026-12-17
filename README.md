@@ -8,23 +8,21 @@ Loopln menghadirkan berbagai fitur untuk mendukung pengalaman sosial yang lebih 
 
 | Fitur | Deskripsi |
 |---|---|
-| **Hangout Planner** | Merencanakan dan mengorganisasi kegiatan bersama teman. |
-| **Split Bill** | Membagi pengeluaran bersama secara praktis dan transparan. |
-| **Expense History** | Melihat riwayat pengeluaran dalam kegiatan bersama. |
-| **Places / Bucket List** | Menyimpan daftar tempat yang ingin dikunjungi. |
-| **Wishlist** | Mengelola daftar keinginan bersama teman. |
-| **Loop Diary** | Mengabadikan dan membagikan dokumentasi momen kebersamaan. |
-| **Memory Recap** | Menampilkan rangkuman kenangan dari aktivitas yang telah dilakukan. |
-| **Random Picker** | Membantu menentukan pilihan secara acak. |
+| **Hangout Planner** | Merencanakan, mengubah, dan mengorganisasi agenda kegiatan bersama teman (judul, tanggal, waktu, lokasi, peserta), tersinkron real-time ke Firestore. |
+| **Split Bill** | Membagi pengeluaran bersama secara praktis dan transparan, mendukung mode bagi rata/manual, folder tagihan, status lunas/pending per peserta, dan tersinkron real-time ke Firestore. |
+| **Wishlist** | Mengelola daftar keinginan bersama teman (tambah, edit, tandai selesai, hapus), tersinkron real-time ke Firestore. |
+| **Loop Diary** | Mengambil foto langsung dari kamera in-app (crop persegi, kompresi otomatis), menyimpan koleksi foto lokal & galeri, caption, serta sinkronisasi otomatis ke Firestore + upload ke Cloudinary. |
+| **Memory Recap** | Menampilkan rangkuman kenangan dalam tampilan kalender atau grid berdasarkan bulan/tahun, lengkap dengan detail foto, hapus foto, dan pemilih periode video. Dapat mengekspor slideshow menjadi video MP4 (720×720) untuk diputar, disimpan ke Galeri (`Movies/Loopln`), dan dibagikan, dengan pengatur kecepatan **1x, 2x, 3x** (1x = 1 foto per detik, 2x/3x dipercepat dari base tersebut) untuk preview dan hasil ekspor. Tersedia shortcut share ke Instagram, TikTok, WhatsApp, dan menu lain dengan logo asli TikTok & WhatsApp serta caption otomatis "Ayo join LoopIn! Diary foto bareng teman-teman, recap-nya jadi video. Segera hadir di Play Store". |
+| **Spin Wheel (Random Picker)** | Membantu menentukan pilihan secara acak dari daftar opsi buatan pengguna, dengan riwayat hasil dan sinkronisasi real-time ke Firestore. |
 
 ## 🛠️ Teknologi yang Digunakan
 
 - **Programming Language:** Kotlin
 - **UI Framework:** Jetpack Compose
 - **Backend & Cloud Services:** Firebase
-    - Firebase Authentication
-    - Cloud Firestore
-    - Firebase Storage
+    - Firebase Authentication (anonymous auth)
+    - Cloud Firestore (real-time listener sinkronisasi grup)
+- **Media & Storage:** Cloudinary (upload & optimasi foto), MediaCodec + MediaMuxer (encoding video MP4 di perangkat)
 - **Admin Dashboard:** Web-based application yang terintegrasi dengan Firebase.
 - **Development Environment:** Android Studio
 - **Target Platform:** Android
