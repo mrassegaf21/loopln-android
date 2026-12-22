@@ -11,7 +11,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.loopln.app"
+        applicationId = "app.project.loopln"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
